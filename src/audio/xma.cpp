@@ -227,7 +227,8 @@ size_t PrivDataSize(const AVCodecContext* av)
 {
     int size = 0;
     memcpy(&size, reinterpret_cast<const uint8_t*>(av->codec) + sizeof(AVCodec) + sizeof(unsigned), sizeof(size));
-    return size >= int(kXmaTail + 4096) && size <= (64 << 20) && size % 32 == 0 ? size_t(size) : 0;
+    // (xma[8] of a 32-byte aligned WMAProDecodeCtx, then the tail: RecycleCodec restores xma[0] and the tail only.)
+    return size >= int(kXmaTail + 4096) && size <= (64 << 20) && size % 32 == 0 && (size - kXmaTail) % (8 * 32) == 0 ? size_t(size) : 0;
 }
 
 AVFrame** XmaFrames(AVCodecContext* av, size_t size)
@@ -291,8 +292,15 @@ bool RecycleCodec(AVCodecContext* av)
     if (!snapshot)
         return false;
     avcodec_flush_buffers(av);
-    memcpy(av->priv_data, snapshot->data(), snapshot->size());
-    AVFrame** frames = XmaFrames(av, snapshot->size());
+    // Only what decoding a one-stream codec writes: stream 0's context (xma[0], an eighth of what is before the tail;
+    // FFmpeg's XMA decoder reads, flushes and decodes only streams below num_streams = 1) and the tail (frames, FIFO
+    // pointers, current stream, trims, flushed). The other seven stay as opened. Copying the whole 3.6 MB was ~70% of
+    // the decoder thread's time.
+    const size_t size = snapshot->size(), stream = (size - kXmaTail) / 8;
+    auto* priv = static_cast<uint8_t*>(av->priv_data);
+    memcpy(priv, snapshot->data(), stream);
+    memcpy(priv + size - kXmaTail, snapshot->data() + size - kXmaTail, kXmaTail);
+    AVFrame** frames = XmaFrames(av, size);
     for (int i = 0; i < 8; i++)
         if (frames[i])
             av_frame_unref(frames[i]);
