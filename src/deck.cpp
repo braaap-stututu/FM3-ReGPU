@@ -11,6 +11,18 @@
 //                        include/regpu/wine_wait.h): vblank ticks, command processor idle, frame limiter, ring waits.
 //   FM3_XMA_REUSE=1      XMA decoders reset in place instead of a new FFmpeg codec per stream restart
 //                        (src/audio/xma.cpp).
+//   REGPU_VK_NO_MSAA_GENERAL=1  multisampled EDRAM colour surfaces in the optimal layouts, not GENERAL. GENERAL was
+//                        made the default for AMD's Windows driver, which decompressed the whole surface at every
+//                        resolve (9800X3D iGPU: 22 -> 56 fps). RADV doesn't, and in GENERAL it can't fast-clear: the
+//                        main scene's clear after each resolve cost 0.66 ms of the Deck's ~9.8 ms GPU frame, 0.23 ms
+//                        in the optimal layout. Deck race: +4.3%; grid picture the same (15 isolated pixels of 518,400
+//                        outside the crowd, as between two boots).
+//   frame cap 120        when settings.ini asks for more (max_fps 121-360) and FM3_MAX_FPS isn't set: in memory only,
+//                        settings.ini keeps its value. The Deck's screen shows 90 frames a second at most (OLED; LCD
+//                        60), so frames past 120 are never seen; at a cap of 144 or less ReGPU's vblank ticks at twice
+//                        the cap instead of 720 Hz and its command processor sleeps when idle (src/gpu_host.cpp),
+//                        CPU work that the Deck pays for in GPU clock. Race: 93.2 -> 100.7 fps (+8%), p99 16.3 ->
+//                        13.2 ms; the race never reached 120.
 #include "deck.h"
 
 #include "log.h"
@@ -26,6 +38,7 @@
 namespace
 {
 bool g_deck = false;
+constexpr uint32_t kDeckMaxFps = 120;
 
 std::string CpuBrand()
 {
@@ -80,5 +93,12 @@ void DeckProfileInit()
         return;
     Default("REGPU_WINE_WAITS", "1");
     Default("FM3_XMA_REUSE", "1");
-    Log("deck: REGPU_WINE_WAITS=%s FM3_XMA_REUSE=%s", getenv("REGPU_WINE_WAITS"), getenv("FM3_XMA_REUSE"));
+    Default("REGPU_VK_NO_MSAA_GENERAL", "1");
+    if (Settings& st = GetSettings(); st.maxFps > kDeckMaxFps && !getenv("FM3_MAX_FPS"))
+    {
+        Log("deck: frame cap %u -> %u (the screen shows 90 at most; settings.ini unchanged)", st.maxFps, kDeckMaxFps);
+        st.maxFps = kDeckMaxFps;
+    }
+    Log("deck: REGPU_WINE_WAITS=%s FM3_XMA_REUSE=%s REGPU_VK_NO_MSAA_GENERAL=%s", getenv("REGPU_WINE_WAITS"), getenv("FM3_XMA_REUSE"),
+        getenv("REGPU_VK_NO_MSAA_GENERAL"));
 }

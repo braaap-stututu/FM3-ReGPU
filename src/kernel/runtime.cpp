@@ -1,3 +1,4 @@
+#include "deck.h"
 #include "kernel/runtime.h"
 
 #include <algorithm>
@@ -97,6 +98,7 @@ void RuntimeInit(const std::filesystem::path& gameDir)
     std::filesystem::create_directories(g_contentDir, ec);
     std::filesystem::create_directories(DlcDir(), ec);
     Log("runtime: profile %s, saves in %s", GetSettings().profile.c_str(), g_contentDir.string().c_str());
+    DeckProfileInit(); // the Steam Deck profile (src/deck.cpp): settings.ini is readable now, the GPU not started
     GpuStart();
     AudioInit();
 }

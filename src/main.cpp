@@ -6,7 +6,6 @@
 #include <timeapi.h>
 
 #include "input/wheel/wheel_system.h"
-#include "deck.h"
 #include "kernel/runtime.h"
 #include "kernel/thread.h"
 #include "loader.h"
@@ -84,7 +83,6 @@ int main(int argc, char** argv)
         }
     }
     RuntimeInit(gameDir);
-    DeckProfileInit(); // the Steam Deck profile: before any game thread (src/deck.cpp)
     ThreadSystemInit(g_title.tlsTemplate, g_title.tlsDataSize, g_title.tlsSlotCount);
 
     void StartThreadProfiler();
