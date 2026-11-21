@@ -52,6 +52,30 @@ outside the animated crowd; two boots of the same build (profile off) differ in 
 Steps on the way (2-4 rounds each): XMA reuse + Wine waits +5.4%; optimal MSAA layouts +4.3% on top; the 120 cap +8%.
 The race differs a little from run to run (AI cars: 2,250-2,560 draws a frame), so single runs vary by ±3%.
 
+## The Deck build: profile-guided optimisation (PGO)
+
+The draw thread became the limit once the profile was on, so the Deck build is compiled with clang's PGO, recorded on
+the Deck: `pgo/deck.profdata` covers ReGPU and the recompiled game code (one benchmark race, instrumented build). Same
+code and floating point, different layout and inlining: the picture can't change.
+
+| Benchmark race (with the profile) | fps (3 interleaved rounds) |
+|---|---|
+| standard build | 106.9 (107.6, 108.0, 105.1) |
+| ReGPU PGO | 113.4 (113.5, 113.2, 113.6): +6.1% |
+| ReGPU + game code PGO | 116.9 (116.3, 116.4, 117.9): +2.5% on top |
+
+Build it (in the distrobox, see `work/scripts/deck/README.md`):
+```
+cmake -S . -B build/deck -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$REGPU_TOOLCHAIN \
+  -DREGPU_DXC_EXE=/usr/bin/dxc -DFM3_PGO=use -DFM3_PGO_PROFILE=$PWD/pgo/deck.profdata \
+  -DFM3_PGO_PPC=use -DFM3_PGO_PPC_PROFILE=$PWD/pgo/deck.profdata
+ninja -C build/deck fm3
+```
+Re-record after large changes (stale functions just build without profile data): `-DFM3_PGO=gen -DFM3_PGO_PPC=gen`
+in `build/pgo` (needs LLVM's Windows `clang_rt.profile-x86_64.lib`, also linked as `clang_rt.profile.lib` in the build
+folder), then `work/scripts/deck/pgo-record.sh deck.profdata`. Code the race never ran (menus, other modes) is built
+as cold: smaller, possibly a little slower; the front end is capped at 120 fps anyway.
+
 ## Looked at and left alone
 
 - **Spinning:** the command processor's idle spin and the draw-thread hand-off spin (`REGPU_CP_SPIN_MS`,
@@ -67,6 +91,9 @@ The race differs a little from run to run (AI cars: 2,250-2,560 draws a frame), 
 - **A Zen 2 build** (`-march=znver2`, without FMA and FP contraction, so bit-identical arithmetic): 92.7 / 95.3 against
   92.8 / 92.8 fps at the same settings: no gain (faster CPU code saves CPU time, not the watts that set the GPU clock).
   Not kept.
+- **Thread placement** (ReGPU's draw thread alone on a core, its SMT sibling idle): 113.0 / 113.8 against 114.8 /
+  111.3 fps: no change.
+- **RADV options** (`RADV_PERFTEST=dccmsaa`, `pswave32`, `nggc`): all within noise (the draw thread was the limit).
 - **Per-shader register statistics:** `VK_AMD_shader_info` isn't passed through by winevulkan.
 
 ## Tools (in the project folder, `work/scripts/deck/`, not in this repo)
