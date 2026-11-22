@@ -35,21 +35,30 @@ telemetry: GPU clock, APU power, temperature, per-thread CPU), interleaved A/B r
 
 ### Results (benchmark race, 1280x720, 2x MSAA, Deck OLED, Proton 11, on AC power)
 
-The whole profile against the same build with `FM3_DECK=0` (as 0.43.0-beta), three interleaved rounds each:
+**What you run** (`deck-build/fm3.exe`: the Deck profile + the PGO build below) against the **official 0.43.0-beta
+`fm3.exe`**, three interleaved rounds each, the same settings.ini (cap 360; the profile lowers it to 120):
 
-| | Profile off | **Deck profile** | Change |
+| | 0.43.0-beta | **Deck build** | Change |
 |---|---|---|---|
-| fps (rounds) | 87.5 (87.5, 86.4, 88.7) | **102.9** (101.6, 103.5, 103.7) | **+17.6%** |
-| lowest second | 76.2 | 89.7 | +18% |
-| p99 frame time | 17.4 ms | 12.8 ms | -26% |
-| frames over 10 ms (40 s) | 34 | 6 | |
-| GPU ms/frame | 10.3 | 8.3 | |
-| XMA decoder thread | ~40% of a core | ~10% | |
+| fps (rounds) | 88.4 (86.8, 91.7, 86.8) | **116.3** (117.2, 115.7, 115.9) | **+31.6%** |
+| lowest second | 78.7 | 105.1 | +34% |
+| p99 frame time | 17.6 ms | 10.9 ms | -38% |
+| GPU ms/frame | 10.2 | 7.5 | |
+| GPU clock (same 15 W) | ~810 MHz | ~980 MHz | |
 
-Picture: the frozen test grid with the whole profile differs from the profile off in 56 isolated pixels of 521,600
-outside the animated crowd; two boots of the same build (profile off) differ in 194 under an independent mask.
+**At a 90 fps cap** (the OLED's refresh; `FM3_MAX_FPS=90`, 2 rounds each): 0.43.0-beta can't quite hold it (88.9 /
+89.3 fps, lowest second 83-86, p99 15.7 ms) at the full 15.6 W; the Deck build holds 89.9 / 89.9 (lowest second 88+, p99
+12.7-13.0 ms) at **12.9 W, -17% APU power**, 4 C cooler: battery life.
 
-Steps on the way (2-4 rounds each): XMA reuse + Wine waits +5.4%; optimal MSAA layouts +4.3% on top; the 120 cap +8%.
+Where it comes from (each A/B'd on its own, interleaved): XMA reuse + Wine waits +5.4%; optimal MSAA layouts +4.3%;
+the 120 cap +8%; ReGPU PGO +6.1%; game-code PGO +2.5%; the XMA stream-0 restore and the cached wait switch ~+2%.
+
+**Picture:** the frozen test grid of the Deck build against 0.43.0-beta at the same frame cap differs in 52 isolated
+pixels of 499,200 outside the animated crowd, as two boots of one build do. (Different caps freeze the grid at a slightly
+different instant of the idle animations, cars and foliage: 0.43.0-beta at 360 against itself at 120 differs in 2,460
+pixels. That is the cap, which any player can set in the launcher, not the renderer.) Audio: the XMA reuse is
+bit-exact (`FM3_XMA_REUSE_VERIFY`: 10,000 packets, 0 differ).
+
 The race differs a little from run to run (AI cars: 2,250-2,560 draws a frame), so single runs vary by ±3%.
 
 ## The Deck build: profile-guided optimisation (PGO)
@@ -91,6 +100,8 @@ as cold: smaller, possibly a little slower; the front end is capped at 120 fps a
 - **A Zen 2 build** (`-march=znver2`, without FMA and FP contraction, so bit-identical arithmetic): 92.7 / 95.3 against
   92.8 / 92.8 fps at the same settings: no gain (faster CPU code saves CPU time, not the watts that set the GPU clock).
   Not kept.
+- **A memo in front of the index arena's map** (the profile put that map at ~6% of the draw thread): 116.9 / 116.4 /
+  117.9 against 117.8 / 117.1 / 123.7 fps: no gain; reverted.
 - **Thread placement** (ReGPU's draw thread alone on a core, its SMT sibling idle): 113.0 / 113.8 against 114.8 /
   111.3 fps: no change.
 - **RADV options** (`RADV_PERFTEST=dccmsaa`, `pswave32`, `nggc`): all within noise (the draw thread was the limit).
