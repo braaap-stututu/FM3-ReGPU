@@ -85,6 +85,35 @@ in `build/pgo` (needs LLVM's Windows `clang_rt.profile-x86_64.lib`, also linked 
 folder), then `work/scripts/deck/pgo-record.sh deck.profdata`. Code the race never ran (menus, other modes) is built
 as cold: smaller, possibly a little slower; the front end is capped at 120 fps anyway.
 
+## Errors and render checks on the Deck (22 Nov, night)
+
+- **Vulkan validation under Proton:** the Khronos layer (copied from the regpu distrobox to `work/tools/vk-validation`)
+  loads through the host loader that winevulkan uses: `VK_ADD_LAYER_PATH=<folder> VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+  VK_KHRONOS_VALIDATION_DEBUG_ACTION=VK_DBG_LAYER_ACTION_LOG_MSG VK_KHRONOS_VALIDATION_LOG_FILENAME=<file>` on the
+  benchmark race (fm3bench.sh passes extra variables through).
+  - Core validation: 0 messages.
+  - Synchronization validation: SYNC-HAZARD-WRITE-AFTER-WRITE in the presenter (overlays blitted over the picture and
+    over one another without barriers; the compile overlay overlaps the fps panel). **Fixed** in ReGPU (barriers before
+    each overlay and after the letterbox clear; `REGPU_NO_OVERLAY_BARRIER=1` = before). Not Deck-specific: every
+    platform has it, so it belongs on `vulkan`/`main` too. Now 0 messages.
+  - AMD best practices: advice only (non-fast-clear colours chosen by the game, primitive restart, dynamic state,
+    storage usage on render targets); the guest-memory import's expected `VK_ERROR_INVALID_EXTERNAL_HANDLE`; new
+    resolve images made readable before their first resolve (UNDEFINED -> read-only).
+- **Tour screenshots** (`work/scripts/deck/render_check.py` flags magenta, flat blocks, black/white frames): see the
+  tour below.
+
+## Sped-up AI tour of every track (`work/scripts/deck/tour.py`)
+
+A Python port of `tools/tour.ps1` Start-AiTour for the Deck: FM3's race AI drives the player's car
+(`FM3_AI_PLAYER=1`) in a Free Play quick race on every layout of every environment, in the Acura #66 ARX-02a (R1, the
+fastest class). During each race the game runs fast-forward (`FM3_FIXED_DT_HZ=60`, new in `src/hooks/frame_time.cpp`:
+every frame is exactly 1/60 s of game time, the console's own step, so physics behaves as at 60 fps while game time
+runs at fps/60 times real time; `FM3_GAME_SPEED=x` multiplies it further). Amalfi Coast's 2-lap race: 43 s real time
+uncapped. **Tours run at a 60 fps cap** (the user's request: the Deck stays cool; uncapped only for optimisation tests):
+`tour.py --cap 60 --speed 2` = 2/60 s of game time a frame, 2x real time (physics steps as at 30 fps on the console;
+the AI still wins races: Amalfi Coast 1st, 77 s a race).
+Shots every ~45 s of each race and at the finish go to `work/deck-run/tour/<run>/`, the journal has the times.
+
 ## Looked at and left alone
 
 - **Spinning:** the command processor's idle spin and the draw-thread hand-off spin (`REGPU_CP_SPIN_MS`,
