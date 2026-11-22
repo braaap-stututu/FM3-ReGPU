@@ -114,6 +114,22 @@ uncapped. **Tours run at a 60 fps cap** (the user's request: the Deck stays cool
 the AI still wins races: Amalfi Coast 1st, 77 s a race).
 Shots every ~45 s of each race and at the finish go to `work/deck-run/tour/<run>/`, the journal has the times.
 
+**The full tour (22 Nov, 02:00-09:42):** every environment, every layout, on the Deck build. Environments 0-2
+uncapped (run `full1`, stopped at the user's request), 3-24 at the 60 cap with `--speed 2 --reboot-every 3` (run
+`full2`): 154 races, ~7 h. Races took 26 s (drag strips) to 245 s real time; the AI won most of them.
+- **Render:** no fault found. `render_check.py` over all ~400 shots flagged only pre-race shots that are 99% black
+  (8 of ~120). The same race on the official 0.43.0-beta build with `FM3_DECK=0` gives the same black first shot,
+  a black start shot and the same mid-race fade; shots 4-20 s later show the fly-over normally. These are the game's
+  fade-ins, caught by the shot timing. Race shots looked right (cockpit, bonnet, chase and mirror views; Sunset
+  Peninsula's oval is pale concrete, bright in the cockpit view by design).
+- **Stability:** no crash or hang of the game in ~7 h.
+- **One AI stall:** Sedona layout 9 (a drag strip): the AI crawled in 1st gear at 1-18 mph for 26 game minutes.
+  An AI driving problem, not the renderer. `tour.py --race-timeout` (default 12 min) now ends such a race, and
+  `--layout-from` resumes an environment part-way.
+- **Layout limit:** the tours raced at most 20 layouts an environment (the old loop limit; now 60). Benchmark,
+  Fujimi Kaido and Rally di Positano reached it, so their layouts 20+ were queued afterwards (runs `rest-1`,
+  `rest-4`, `rest-14`), with the remaining Sedona layouts (`sedona2`).
+
 ## Looked at and left alone
 
 - **Spinning:** the command processor's idle spin and the draw-thread hand-off spin (`REGPU_CP_SPIN_MS`,
