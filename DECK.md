@@ -123,7 +123,8 @@ uncapped (run `full1`, stopped at the user's request), 3-24 at the 60 cap with `
   fade-ins, caught by the shot timing. Race shots looked right (cockpit, bonnet, chase and mirror views; Sunset
   Peninsula's oval is pale concrete, bright in the cockpit view by design).
 - **Stability:** no crash or hang of the game in ~7 h.
-- **One AI stall:** Sedona layout 9 (a drag strip): the AI crawled in 1st gear at 1-18 mph for 26 game minutes.
+- **One AI stall:** Sedona layouts 9 and 10 (drag strips): the AI crawls in 1st gear at 1-18 mph and stops at 65%
+  progress at the same spot (26 game minutes on layout 9; layout 10 again in run `sedona2`). Sedona layouts 11+ untested.
   An AI driving problem, not the renderer. `tour.py --race-timeout` (default 12 min) now ends such a race, and
   `--layout-from` resumes an environment part-way.
 - **Layout limit:** the tours raced at most 20 layouts an environment (the old loop limit; now 60). Benchmark,
