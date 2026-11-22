@@ -130,6 +130,9 @@ uncapped (run `full1`, stopped at the user's request), 3-24 at the 60 cap with `
 - **Layout limit:** the tours raced at most 20 layouts an environment (the old loop limit; now 60). Benchmark,
   Fujimi Kaido and Rally di Positano reached it, so their layouts 20+ were queued afterwards (runs `rest-1`,
   `rest-4`, `rest-14`), with the remaining Sedona layouts (`sedona2`).
+  Result: Benchmark had 1 more layout (20), Rally di Positano 1 more (20), Fujimi Kaido a few more; all clean, no
+  render flags. From about Fujimi layout 25 on, the script re-raced the last layout up to its 60 limit (same corner,
+  same minimap): `tour_state.py --more` does not see the end of Fujimi's list. To fix before the next tour.
 
 ## Looked at and left alone
 
