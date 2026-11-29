@@ -93,6 +93,26 @@ struct EnvSwitch
     }
 };
 
+// An environment variable as a number (0 when unset), read at most once a second (live through the debug server).
+struct EnvNumber
+{
+    const char* name;
+    std::atomic<double> value{ 0.0 };
+    std::atomic<int64_t> next{ 0 };
+    explicit EnvNumber(const char* n) : name(n) {}
+    double Get()
+    {
+        const int64_t now = Now();
+        if (now >= next.load(std::memory_order_relaxed))
+        {
+            char v[32] = {};
+            value.store(GetEnvironmentVariableA(name, v, sizeof(v)) ? atof(v) : 0.0, std::memory_order_relaxed);
+            next.store(now + int64_t(Freq()), std::memory_order_relaxed);
+        }
+        return value.load(std::memory_order_relaxed);
+    }
+};
+
 bool Precise()
 {
     static EnvSwitch game("FM3_GAME_FRAME_TIME");
@@ -229,10 +249,26 @@ void Override(PPCContext& ctx)
         wasFrozen = frozen;
         Log("frame time: world %s at main frame %llu", frozen ? "frozen (dt 0)" : "running again", (unsigned long long)frame);
     }
+    // Fast-forward (the Deck tour, branch deck): FM3_FIXED_DT_HZ=<n> (live) makes every main frame exactly 1/n s of
+    // game time whatever the frame rate: with n = 60 the game steps exactly as the console does at 60 fps (the same
+    // physics sub-steps), and game time runs at fps/60 times real time (uncapped on a Steam Deck ~1.9x). FM3_GAME_SPEED=<x>
+    // (live) then multiplies the frame's dt (both together: x/60 a frame); above 2/60 a frame the physics takes larger
+    // steps than the console ever did. Off (0) by default: the frame time is as described above.
+    static EnvNumber fixedHz("FM3_FIXED_DT_HZ"), speed("FM3_GAME_SPEED");
+    const double hz = fixedHz.Get(), k = speed.Get();
     if (frozen)
     {
         ctx.f31.f64 = 0.0;
         ctx.r3.u64 = 1;
+    }
+    else if (hz > 0 || k > 0)
+    {
+        const double dt = (hz > 0 ? 1.0 / hz : ctx.f31.f64) * (k > 0 ? k : 1.0);
+        ctx.f31.f64 = double(float(std::clamp(dt, 0.0, 0.25)));
+        ctx.r3.u64 = 1;
+        static std::atomic<int> logged{ 0 };
+        if (logged.exchange(1) == 0)
+            Log("frame time: fast-forward on (FM3_FIXED_DT_HZ %.0f, FM3_GAME_SPEED %.2f): %.2f ms of game time a frame", hz, k, dt * 1e3);
     }
     else if (fixed)
     {

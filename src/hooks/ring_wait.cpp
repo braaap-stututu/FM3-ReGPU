@@ -13,6 +13,7 @@
 // Default 2 since session 23 (PERF-RESULTS.md): on the frozen test grid, 1440p 4x 220.5 -> 220.1 fps and 720p 1x
 // 231.0 -> 230.7 (both noise), the game's CPU 3.39 -> 2.73 cores (-19%) / 3.40 -> 2.81 (-17%), frame times the same
 // (avg 4.53 ms, p99 5.36-5.50 vs 5.36-5.41, nothing over 20 ms), pictures identical. Mode 1 gained nothing.
+#include <regpu/wine_wait.h>
 #include <windows.h>
 
 #include <atomic>
@@ -44,6 +45,9 @@ int Mode()
 
 void ShortSleep()
 {
+    // REGPU_WINE_WAITS (the Steam Deck profile, src/deck.cpp): a nanosleep instead of a wineserver timer.
+    if (regpu::winewait::On())
+        return regpu::winewait::SleepUs(100);
     thread_local HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     if (!timer)
     {
