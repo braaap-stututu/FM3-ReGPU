@@ -2,6 +2,159 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-11-29 (second PC, fresh clone `C:\claude code projects\FM3`): deck merged locally, button icon sets, "your PC"
+- **Not committed, not pushed** (the user's choice so far): local `main` = `origin/main` + the `deck` merge (`b3b99f3`)
+  with the changes below in the working tree.
+- **A fresh clone builds again:** `tools/setup.ps1` now applies `regpu-debug-findf-findu`, `regpu-frame-feed`,
+  `regpu-fetch-watch` (in that order) on the pinned ReGPU commit; `main`'s `live_camera.cpp` / `stage_b.cpp` need them
+  and the list was empty. They apply cleanly on deck's ReGPU `921046b`. Gotcha on this PC: Git's *system*
+  `core.autocrlf=true` checks submodules out as CRLF before setup turns it off, and the patch check then refuses the
+  tree: `git checkout-index -f -a` in each submodule (and its nested ones) once, then rerun setup.
+- **Button icons** (`settings.ini button_icons=xbox|playstation|switch|gamecube|keyboard`, `FM3_BUTTON_ICONS`; launcher
+  Play > Game > "Button icons"): the game's icons are plain textures in `Media\UI\Textures.zip` (`UI4\A_Button_F3.xds`
+  ..., named by the executable and the scenes as `.tga`): `.xds` = 52 bytes of header (texture fetch constant at 0x1C)
+  + k_8_8_8_8 texels, tiled, each stored A R G B. Looks: `_F3` (menu help bar, opaque white, 40x30), `_D_F3` (dark
+  pop-ups), `_I` (in race, transparent), `_Colored` and `_F3_2` (32x32), `Common\Tab_Button_*` (LB / RB hints).
+  `tools/glyphs/make_glyphs.ps1` (+ `GlyphArt.cs`, System.Drawing) draws the sets from scratch at those sizes and packs
+  `assets/glyphs.zip` (`<set>/<member>`, 141 textures, 146 KB), which `src/fm3.rc` compiles into fm3.exe (`GLYPHS`);
+  `src/kernel/zip_overlay.cpp` puts the chosen set's members in place of the game's (patched copy in
+  `<user>\cache\overlay`, rebuilt when the set changes; a mod's file for the same member wins). Switch is by position
+  (the game's A = the pad's B, Steam's default), GameCube by label with Z = RB and ZL = LB, keyboard = this port's keys.
+  Left as the game's: the d-pad and sticks (except keyboard), the DXT-compressed HUD pieces (`HUD\D_Pad_Left`,
+  `I_HUD_BUTTON_BACK`), the controller photo of the options screen (`Options\OPT_Controller*.xds`) and the ~24 strings
+  that name a button in words. Checked in game (boot minimized, debug-server shots): title "PRESS (cross) TO START", the
+  help bars of the first menu and the career main menu, PlayStation and keyboard sets; the in-race looks were only
+  checked on the preview sheets (`make_glyphs.ps1 -Preview <folder>`).
+- **"Your PC":** the seven English save messages (`EN.zip`: Main, InGame, Livery, Storefront) say "turn off your PC"
+  instead of "your console": replaced in place in the LSB2 tables by the same overlay (shorter text, NUL padded, no
+  offset moves; section 2 of a table is the name lookup, untouched). `pc_text=0` / `FM3_PC_TEXT=0` (launcher "Say "PC" in
+  save messages") keeps the game's wording. Other languages are not changed. The zip overlay no longer unpacks
+  `ui.zip` at every boot to find nothing (`HasBuiltIn`).
+
+### ▶ 2026-11-30: release 0.44.0-beta (draft), Deck PGO build, launcher pass
+- **Release (user's request: "a portable release of the newest build with the extra optimization work as well as a
+  thorough launcher update"; they picked the Deck PGO profile, launcher polish + updater, commit/push/draft):**
+  `VERSION` 0.44.0-beta; notes `out/installer/release-notes-0.44.0-beta.md`; Windows only (portable zip, setup exe,
+  updater patch zip from `installer/build-installer.ps1`). **No `legacy-dx12\`** (no `build\legacy` on this PC): the
+  update's manifest removes it from 0.43 installs; said so in the notes. No Linux packages this time.
+- **`build\rel` is configured with the Deck PGO profile for both targets** (`-DFM3_PGO=use -DFM3_PGO_PPC=use`,
+  `pgo/deck.profdata`; all 230 objects, no profile warnings). `build\nopgo` = the same without, for A/Bs. Frozen grid at
+  the user's settings (2560x1440 4x, RX 6650 XT), interleaved boots: PGO 87.7*, 99.4, 100.9, 101.9 fps; no PGO 98.5,
+  97.7, 99.3, 101.7 (*first boot after the rebuild). About +1%, within noise: GPU-bound here; the Deck gains stand.
+- **Launcher:** a Controls panel on the Play tab (button icons, PlayStation/Nintendo pads, mouse, new mouse camera speed
+  `mouse_sensitivity` 0.5-2, keyboard keys), Graphics > Performance "Steam Deck profile" (`deck=auto|on|off`), About
+  says Vulkan, credits name ReXenon / SDL / libusb, 21:9 not "experimental". Checked in browser mode
+  (`FM3_LAUNCHER_NO_OPEN=1 FM3Launcher --browser`, scratch `FM3_USER_DIR`): values load, changes are written.
+- One PGO boot here closed its window by itself at 6.5 s ("presenter: window closed", no error); the next boots were
+  fine. Not explained.
+
+### ▶ 2026-11-30: 21:9 band fixed, mouse left / right, GitHub issues 5 and 6 looked at (not committed)
+- **21:9 yellow band (user report, screenshot at 21:9 with the right ~25% washed yellow, HUD too):** FM3 clears its
+  1280-wide 1x race picture three times a frame through a 640-wide 4x view (texture-less rect, pitch 640); ReGPU's
+  `WidePass()` went by the view's own pitch, so that clear got the 16:9 scale (host scissor/viewport 1920 of 2520) and
+  the columns past 16:9 kept the last pass's colour (yellow with one tile, grey without). New ReGPU patch
+  `regpu-wide-msaa-view`: `WidePass()` maps a narrower view through the layout table (1x included; `ForeignNativeMsaa`
+  leaves 1x out, which was the first, failed try) to the main pass's width. Frozen grid 2560x1080 `aspect=21:9`: band
+  gone with one tile on and off; 2560x1440 16:9 new vs old 0.6 per channel (boot noise). `REGPU_NO_WIDE_MSAA_VIEW=1` old.
+- **Mouse left / right (user: "the mouse can't move menus right or left"):** on side-by-side choices (FM3's
+  selection frame, solid `ECAD04`, 3 px hollow rectangle: Quick Upgrade's class tiles, car / track tiles) a click beside
+  the framed tile presses the d-pad that way, a click on it is A (`FindFrame`, looked for on a click only). Shift+wheel
+  and a tilting wheel (`WM_MOUSEHWHEEL`) give left / right. Stand-in pointer on Quick Upgrade: E -> D -> E.
+- **GitHub #5 (stats 9,999.0 after a Quick Upgrade, a race paying 99,999,999,999 CR, 999,867,599 CR in the profile; RTX
+  2060) and #6 (an R3 race paying 9,999,999 CR; GTX 1660 Ti; decal glitches, already answered by the owner):** both are
+  the game's display clamps, so some calculation gives absurd values (overflow / inf), not a broken save. Not
+  reproduced: Baseline (level 2) did a Quick Upgrade (E 217 -> E 246, 3,120 CR) and the next race showed 2,600 CR. Their
+  logs show no errors or profile edits. Leads, untested: ReXenon's register options (default since session 45; a
+  rarely run function mis-optimised would fit), a float conversion that differs from the console (fctiwz saturation).
+  Next step needs a reporter's profile (or the event name) to reproduce, then an A/B with `-Recompiler xenonrecomp`.
+
+### ▶ 2026-11-29 (night): the mouse after the user's first try (their three notes; not committed)
+- **"Odd performance issues" = the frame feed.** Their log: the feed started at boot (the mouse moved) and ran through
+  both races at 2560x1440 4x MSAA. Measured on the frozen grid at those settings (RX 6650 XT, one boot, feed off then
+  on): 66.1 -> 65.3 fps, and the worst frame of each second 18-20 ms -> 26-35 ms. Now the feed runs only while the
+  pointer is used in a menu: new ReGPU patch `regpu-frame-feed-pause` (`regpu::SetFrameFeedPaused`; the env is looked
+  for 4x a second while off), `mouse.cpp` holds it 3 s after the pointer last moved and always while driving (never
+  with stage B on), and asks for 60 Hz. Grid with mouse and pads on, nobody pointing: 70-75 fps, feed never started.
+  Also: the pad thread sleeps 100 ms a look while no native pad is open (was 2 ms), the arrow is re-centred at most
+  every 6 ms while driving. `tools/setup.ps1` lists the patch (4 ReGPU patches now).
+- **"Doesn't switch fast enough" (the highlight following the pointer):** all the d-pad presses for the rows the bar
+  is away now go out in one run (34 ms down, 34 ms up, each at least two reads of the pad), then the picture must
+  settle (bar still for 70 ms) before it is looked at again and corrected; was one press, then a wait for the bar to
+  be seen moved. Stand-in pointer, first menu: 3 rows 0.43 s from the first look to "under the pointer" (was ~1.3 s),
+  1 row + click 0.30 s. A run that leaves the bar as far away as before, or does not move it, is given up until the
+  pointer moves (ends of lists, lists that wrap).
+- **"Mouse cam is instant, not gradual like the stick":** FM3 looks where the right stick *points*. Measured (chase
+  and in-car views, stick pushed sideways only): 0.50 nothing, 0.55 the full 90-degree side view, reached in one
+  frame; no in-between. The user's hint: "have the right stick pushed forwards and rotate it from there in an arc".
+  So the mouse now turns an angle and the virtual stick is held at the rim in that direction (rx = sin, ry = cos):
+  stick at 30 / 60 / 90 / 135 degrees gave those views round the car (`out/shots/arc-sheet.png`). The window's height
+  of mouse travel = half a turn; the direction eases after the mouse (90 ms, half a turn in 0.35 s at most); 2 s
+  after the last movement it goes back to the front in up to 0.6 s. The old "pull the mouse down = look back" is
+  gone (half a turn is the view behind).
+- Still only the stand-in pointer on my side; the user tests with the real mouse.
+
+### ▶ 2026-11-29 (evening): the mouse: point-and-click menus, the camera while driving (not committed; no real mouse tested)
+- **What:** `src/input/mouse.cpp` (+ `mouse.h`), called from `ReadPad` for player 1 (`mouse::Apply`; `mouse=0` /
+  `FM3_MOUSE=0` off, launcher Play > Game > "Mouse"; `mouse_sensitivity=`). FM3 has no pointer, so the mouse becomes pad
+  input. It subclasses ReGPU's window (class `regpu`) for the wheel and to hide the arrow; buttons and position are
+  polled (`GetAsyncKeyState`, `GetCursorPos`), only while the game's window is in front.
+- **Driving** = the renderer's scenario is 1 (new `FrontEndScenario()`, frontend_rate.cpp) and the player's physics
+  object (new `DataOutPhysicsObject()`: the HUD's redline getter, so the HUD must be drawn) changed its engine speed,
+  speed, position or race clock (+324, +2792, +2544, +2772) in the last 0.6 s; the pause menu and the menus around a
+  race stop all four. Then the mouse is a virtual right stick: sideways movement adds to it (a quarter of the window's
+  height = full throw), it stays, and 2 s after the last movement it eases back to the middle (the user's request);
+  the mouse pulled well down holds the look-back; the pad's own right stick wins while pushed. The arrow is hidden and
+  put back in the middle of the window at every read.
+- **Menus** (everything else): left = A, right = B, middle = X, side buttons = LB / RB, wheel = d-pad up / down. And
+  pointing at a list row moves the game's highlight there, by sight: nothing is known about FM3's UI objects, so the
+  shown picture is read back through ReGPU's frame feed (`REGPU_FRAME_FEED=frame_feed.bin`, set the first time the
+  mouse moves in a menu; it then runs until the game closes, 30 read-backs a second, shared with stage B), the
+  highlight bar (solid `ED3114`, 31 rows of a 34-row pitch at 720p; rows through its label are mostly white, so "some
+  of the colour" counts inside and the first and last rows must be solid) is looked for beside the pointer's column,
+  and the d-pad is pressed once per new picture until the bar is under the pointer (16 presses at most; a bar that
+  does not follow is left alone until the pointer moves). A click on another row waits for the bar (2.5 s at most),
+  then presses A; where no bar is found the click is a plain A on what is highlighted.
+- **Tested with a stand-in pointer only** (`FM3_MOUSE_FAKE=x,y,buttons` through the debug server's `env`,
+  `FM3_MOUSE_TRACE=1`; game minimized): first menu, pointer on row 4 -> three d-pad downs, bar there; click on FREE
+  PLAY -> two ups, the Free Play menu opened; right click -> back. Race (grid route, `FM3_FREEZE_TIME 0`): "driving",
+  the chase camera swung to the car's side with the stand-in moved right (`out/shots/mouse-10/-11`), back in the
+  middle 2.3 s later. **Not tested:** a real mouse (window co-ordinates, wheel, hiding the arrow, the re-centring),
+  the pause menu and other screens (their highlight may be another colour: then only clicks and the wheel work),
+  grids and sliders, fullscreen with black bars, cockpit view.
+- **One unexplained exit while testing:** a grid-route boot ended at 8.8 s with `FATAL: renderer: no video memory for
+  a 1280x720 EDRAM colour surface` (VK_ERROR_OUT_OF_DEVICE_MEMORY; 8 GB card, ~0.7 GB in use by other programs right
+  after). Three boots after it ran the same route fine (one with mouse and pads off, two with both on): not
+  reproduced, cause unknown. If it comes back, try `mouse=0` / `native_pads=0` first.
+
+### ▶ 2026-11-29 (later): native PlayStation / Nintendo controllers through SDL3 (not committed; no real pad tested)
+- **What:** `src/input/pads.cpp` (+ `pads.h`): one thread owns SDL 3.4.20 and reads DualSense, DualShock 4, DualShock 3
+  (SDL's PS3 driver switched on; needs DsHidMini or Sony's sixaxis.sys on the PC), Switch Pro, Joy-Cons, the GameCube
+  adapter and, with libusb, the Switch 2 pads (USB only, WinUSB driver needed; SDL has no Bluetooth for them). Only
+  SDL's HIDAPI drivers are on (XInput, raw input, WGI, GameInput, DirectInput and the HIDAPI Xbox driver are off), and a
+  pad of any other type is left alone: Xbox pads stay with XInput and wheels with `src/input/wheel`, untouched.
+- **Players:** `ReadPad` (imports_xam.cpp) asks XInput first as before; a player without an XInput pad gets the native
+  pad in slot "number of empty XInput slots below it" (`NativeSlot`): with nothing on XInput the first native pad is
+  player 1, with one Xbox pad it is player 2. A native pad keeps its slot until unplugged. Rumble: `XamInputSetState`
+  -> `pads::Rumble` -> `SDL_RumbleGamepad` (resent every second while on). Read in the background like XInput pads.
+- **Mapping:** SDL's south/east/west/north = A/B/X/Y (a Switch pad's B is the game's A); a GameCube pad by label
+  (east and west swapped: its B is the game's B). Back = Share/Create/Select/minus, Start = Options/Start/plus; Guide,
+  touchpad and paddles unused. Triggers 0-32767 -> 0-255, stick Y flipped. The button icon sets follow the same rules;
+  `button_icons=auto` (launcher "Automatic") picks the set of player 1's native pad at start (`pads::AutoIcons`; an
+  Xbox pad or none = the game's own; a pad plugged in later changes nothing until the next start).
+- **SDL3 is built here, not downloaded as a DLL:** the official SDL3.dll has no libusb, which the Switch 2 driver
+  needs. `tools/get-sdl3.ps1` fetches libusb 1.0.30's Windows binaries (SHA-256 pinned) and the SDL source at
+  `release-3.4.20` (commit checked, built unchanged: SDL takes no AI-written code, so never patch it or send it
+  anything), builds it with `tools\vcenv.cmd` (clang-cl, static CRT, `SDL_HIDAPI_LIBUSB` on, libusb loaded at run time)
+  and installs `thirdparty\sdl3\{include,lib,bin}` (gitignored). CMake: `FM3_SDL3=1` when that folder is there,
+  `SDL3.dll` delay-loaded (the game starts without it), `SDL3.dll` + `libusb-1.0.dll` + `SDL3-LICENSE.txt` copied
+  beside fm3.exe (the installer takes every DLL there). `native_pads=0` / `FM3_NATIVE_PADS=0` (launcher switch) = off.
+- **Tested without hardware only:** `FM3_PAD_TEST=ps5|ps4|ps3|switch|gamecube` attaches an SDL virtual pad with that
+  pad's USB ids, which presses every button and pushes every axis once (`FM3_PAD_TEST_AT=<s>`, `FM3_PAD_TRACE=1` logs
+  the mapped state). All five kinds were recognised, every button / stick / trigger came out on the right bit, the
+  GameCube swap held, auto icons picked the right set, and the game left the title screen on the pad's A and went back
+  on its B. **Not tested:** any real pad (none here), rumble, Bluetooth, the DS3 drivers, the GameCube adapter's HID
+  path, Switch 2 over libusb. Ask the user which pads they have and start with the log's `pads:` lines.
+
 ### ▶ 2026-11-28 (second PC, afternoon): the in-car view, from the game's own draws (no recomp code changed)
 - The player's first-person arms are drawn with four in-car-only skinning shaders (vs 56916c22af0dc846,
   11a5ef0a6d894766, 52849793850ea0d3, 0fe492477011ede7: four bones a vertex, a world-space palette of 3 float4 rows per

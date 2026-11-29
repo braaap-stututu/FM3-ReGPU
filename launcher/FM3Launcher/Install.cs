@@ -113,6 +113,19 @@ public sealed class GameSettings
     public int Upscale { get; set; } = 1;
     public int Sharpening { get; set; } = 50; // percent; settings.ini holds 0-1
     public int Language { get; set; } = 1;
+    // button_icons: the button pictures in the game's menus and HUD (Options.ButtonIcons; xbox = the game's own). The
+    // other sets are drawn by tools/glyphs and carried in fm3.exe (src/kernel/zip_overlay.cpp; read by the game, so
+    // play.cmd too). pc_text: the English save messages say "your PC" instead of "your console" (on by default).
+    public string ButtonIcons { get; set; } = "xbox";
+    public bool PcText { get; set; } = true;
+    // native_pads: PlayStation and Nintendo pads read by the game itself through SDL3 (src/input/pads.cpp; on by
+    // default; Xbox pads go through XInput either way; read by the game, so play.cmd too).
+    public bool NativePads { get; set; } = true;
+    // mouse: the mouse as player 1's input (src/input/mouse.cpp; on by default; read by the game, so play.cmd too): a
+    // pointer in the menus, the camera while driving.
+    public bool Mouse { get; set; } = true;
+    public string MouseSensitivity { get; set; } = "1"; // mouse_sensitivity: the mouse camera's speed (src/input/mouse.cpp)
+    public string Deck { get; set; } = "auto";          // deck: the Steam Deck profile, auto / on / off (src/deck.cpp)
     public bool SkipIntro { get; set; }            // skip_intro: straight to the title screen (src/hooks/boot_options.cpp)
     public bool UpdateCheck { get; set; } = true;  // update_check: the launcher asks GitHub for a newer release at start (Updater.cs; the launcher's own key)
     public bool QuickRace { get; set; }            // quick_race: Free Play > Quick Race by itself after boot (implies skip_intro)
@@ -166,7 +179,7 @@ public sealed class GameSettings
     static double Num(string v, double fallback, double min, double max) =>
         double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? Math.Clamp(d, min, max) : fallback;
 
-    static readonly string[] Known = ["profile", "gpu", "resolution", "aspect", "fullscreen", "vsync", "max_fps", "msaa", "aa", "ssaa", "eqaa", "smaa" /* old FM2/FM4 key: dropped on save */, "upscaler", "upscale_quality", "sharpness", "language", "skip_intro", "update_check", "quick_race", "grid_test", "perf_preset", "accurate_sun" /* old option (session 13): dropped on save */, "anisotropy", "aniso_from_game", "car_lod_far", "hide_shader_overlay", "fps_panel", "timer", "perf_log", "perf_log_light", "draw_workers", "async_present", "vram_upload_ring", "upload_ring_auto" /* session 36 experiment: dropped on save */, "shader_compiler", "vr", "vr_mode", "vr_resolution", "triple_resolution", "triple_fullscreen", "vr_camera_motion", "vr_pace", "vr_eye_limit", "linux_runner", "linux_proton", "linux_prefix", "triple", "triple_fov", "triple_mode", "triple_diag", "triple_dist", "triple_bezel_mm", "triple_gap_mm", "triple_angle_left", "triple_angle_right", "one_tile", "mirror_rate", "shadow_rate", "reflect_rate", "engine_crossfade", "data_out", "stage_b", "debug_server", "experimental" /* old: dropped on save */, "legacy_dx12", "game_folder", "hyper_shader_cuts", "hyper_cull", "igpu_rootsig11", "igpu_spec_constants", "igpu_half_regs", "igpu_uma_no_arena", "igpu_uma_textures", "igpu_compile_threads", "igpu_texture_budget"];
+    static readonly string[] Known = ["profile", "gpu", "resolution", "aspect", "fullscreen", "vsync", "max_fps", "msaa", "aa", "ssaa", "eqaa", "smaa" /* old FM2/FM4 key: dropped on save */, "upscaler", "upscale_quality", "sharpness", "language", "button_icons", "pc_text", "native_pads", "mouse", "mouse_sensitivity", "deck", "skip_intro", "update_check", "quick_race", "grid_test", "perf_preset", "accurate_sun" /* old option (session 13): dropped on save */, "anisotropy", "aniso_from_game", "car_lod_far", "hide_shader_overlay", "fps_panel", "timer", "perf_log", "perf_log_light", "draw_workers", "async_present", "vram_upload_ring", "upload_ring_auto" /* session 36 experiment: dropped on save */, "shader_compiler", "vr", "vr_mode", "vr_resolution", "triple_resolution", "triple_fullscreen", "vr_camera_motion", "vr_pace", "vr_eye_limit", "linux_runner", "linux_proton", "linux_prefix", "triple", "triple_fov", "triple_mode", "triple_diag", "triple_dist", "triple_bezel_mm", "triple_gap_mm", "triple_angle_left", "triple_angle_right", "one_tile", "mirror_rate", "shadow_rate", "reflect_rate", "engine_crossfade", "data_out", "stage_b", "debug_server", "experimental" /* old: dropped on save */, "legacy_dx12", "game_folder", "hyper_shader_cuts", "hyper_cull", "igpu_rootsig11", "igpu_spec_constants", "igpu_half_regs", "igpu_uma_no_arena", "igpu_uma_textures", "igpu_compile_threads", "igpu_texture_budget"];
 
     public static GameSettings Load()
     {
@@ -197,6 +210,12 @@ public sealed class GameSettings
                         ? (int)Math.Round(sh * 100) : 50;
                     break;
                 case "language": s.Language = int.TryParse(v, out var l) && l > 0 ? l : 1; break;
+                case "button_icons": s.ButtonIcons = Options.ButtonIcons.Any(x => x.Value == v) ? v : "xbox"; break;
+                case "pc_text": s.PcText = v != "0"; break;
+                case "native_pads": s.NativePads = v != "0"; break;
+                case "mouse": s.Mouse = v != "0"; break;
+                case "mouse_sensitivity": s.MouseSensitivity = Options.MouseSensitivity.Any(x => x.Value == v) ? v : "1"; break;
+                case "deck": s.Deck = v is "on" or "off" ? v : "auto"; break;
                 case "skip_intro": s.SkipIntro = v == "1"; break;
                 case "update_check": s.UpdateCheck = v != "0"; break;
                 case "quick_race": s.QuickRace = v == "1"; break;
@@ -267,6 +286,8 @@ public sealed class GameSettings
         sb.Append($"triple_mode={(TripleMode == "physical" ? "physical" : "auto")}\ntriple_diag={N(TripleDiag)}\ntriple_dist={N(TripleDist)}\ntriple_bezel_mm={N(TripleBezelMm)}\ntriple_gap_mm={N(TripleGapMm)}\ntriple_angle_left={N(TripleAngleLeft)}\ntriple_angle_right={N(TripleAngleRight)}\n");
         sb.Append($"upscaler={(Options.Upscalers.Any(u => u.Value == Upscaler) ? Upscaler : "off")}\nupscale_quality={Math.Clamp(Upscale, 0, 4)}\nsharpness={sharp}\n");
         sb.Append($"language={Language}\n");
+        sb.Append($"button_icons={(Options.ButtonIcons.Any(x => x.Value == ButtonIcons) ? ButtonIcons : "xbox")}\npc_text={B(PcText)}\nnative_pads={B(NativePads)}\nmouse={B(Mouse)}\n");
+        sb.Append($"mouse_sensitivity={(Options.MouseSensitivity.Any(x => x.Value == MouseSensitivity) ? MouseSensitivity : "1")}\ndeck={(Deck is "on" or "off" ? Deck : "auto")}\n");
         sb.Append($"skip_intro={B(SkipIntro)}\nquick_race={B(QuickRace)}\ngrid_test={B(GridTest)}\n");
         sb.Append($"update_check={B(UpdateCheck)}\n"); // (session 23: these three were read but never saved)
         sb.Append($"perf_preset={(PerfPresets.Contains(PerfPreset) ? PerfPreset : "off")}\n");
@@ -325,8 +346,20 @@ public static class Options
         return Languages.Where(l => have.Contains(l.Code));
     }
 
+    // The button icon sets fm3.exe carries (assets/glyphs.zip, tools/glyphs); "xbox" = the game's own images.
+    public static readonly (string Value, string Name)[] ButtonIcons =
+    [
+        ("xbox", "Xbox 360 (the game's own)"), ("auto", "Automatic (player 1's controller)"), ("playstation", "PlayStation"),
+        ("switch", "Nintendo Switch"), ("gamecube", "GameCube"), ("keyboard", "Keyboard"),
+    ];
+
+    public static readonly (string Value, string Name)[] MouseSensitivity =
+        [("0.5", "Slow"), ("0.75", "Slower"), ("1", "Normal"), ("1.5", "Faster"), ("2", "Fast")];
+    public static readonly (string Value, string Name)[] Deck =
+        [("auto", "Auto (on a Steam Deck under Proton)"), ("on", "On"), ("off", "Off")];
+
     public static readonly int[] Fps = [30, 60, 120, 144, 165, 240, 360];
-    public static readonly (string Value, string Name)[] Aspects = [("auto", "Auto (match resolution)"), ("16:9", "16:9"), ("21:9", "21:9 (experimental)"), ("32:9", "32:9 (experimental)")];
+    public static readonly (string Value, string Name)[] Aspects = [("auto", "Auto (match resolution)"), ("16:9", "16:9"), ("21:9", "21:9"), ("32:9", "32:9 (experimental)")];
     public static readonly (int Value, string Name)[] Msaa = [(1, "Off"), (2, "2x MSAA"), (4, "4x MSAA")];
     public static readonly (string Value, string Name)[] VrEyeLimit = [("0", "No limit"), ("30", "30 cm each way"), ("60", "60 cm each way"), ("100", "1 m each way")];
     public static readonly (string Value, string Name)[] TripleFov = [("0", "Auto (the camera's own, narrowed to fit)"), ("20", "20 degrees"), ("25", "25 degrees"), ("30", "30 degrees"), ("35", "35 degrees"), ("40", "40 degrees")];

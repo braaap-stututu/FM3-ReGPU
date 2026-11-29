@@ -155,6 +155,9 @@ set_property(CACHE FM3_PGO PROPERTY STRINGS off gen use)
 set(FM3_PGO_PROFILE "${CMAKE_SOURCE_DIR}/pgo/regpu.profdata" CACHE FILEPATH "ReGPU PGO profile (llvm-profdata merge output)")
 
 add_executable(fm3 ${FM3_SOURCES} "${CMAKE_SOURCE_DIR}/src/fm3.rc")
+# fm3.rc compiles these files in (the icon, the button icon sets of tools/glyphs): rebuilt when they change.
+set_source_files_properties("${CMAKE_SOURCE_DIR}/src/fm3.rc" PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_SOURCE_DIR}/assets/fm3.ico;${CMAKE_SOURCE_DIR}/assets/glyphs.zip")
 target_include_directories(fm3 PRIVATE src "${FM3_PPC_DIR}" ${FM3_XENON_DIR}/thirdparty/simde)
 target_link_libraries(fm3 PRIVATE regpu fm3_ppc XenonUtils synchronization winmm onecore dbghelp xaudio2 bcrypt ws2_32)
 # Racing wheels, pedals, shifters and handbrakes (src/input/wheel, DirectInput).
@@ -226,6 +229,22 @@ target_include_directories(fm3 PRIVATE "${FM3_FFMPEG}/include")
 target_link_libraries(fm3 PRIVATE "${FM3_FFMPEG}/lib/avcodec.lib" "${FM3_FFMPEG}/lib/avutil.lib" winhttp)
 file(GLOB FM3_FFMPEG_DLLS "${FM3_FFMPEG}/bin/avcodec-*.dll" "${FM3_FFMPEG}/bin/avutil-*.dll" "${FM3_FFMPEG}/bin/swresample-*.dll")
 add_custom_command(TARGET fm3 POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FM3_FFMPEG_DLLS} $<TARGET_FILE_DIR:fm3>)
+
+# Native PlayStation / Nintendo controllers (2026-11-29, src/input/pads.cpp): SDL3 with libusb in thirdparty/sdl3, built
+# by tools/get-sdl3.ps1 (gitignored). SDL3.dll is delay-loaded, so fm3.exe also starts without it; libusb-1.0.dll is
+# loaded by SDL3.dll itself (the Switch 2 pads' USB driver). Without the folder the game builds without native pads.
+set(FM3_SDL3_DIR "${CMAKE_SOURCE_DIR}/thirdparty/sdl3" CACHE PATH "SDL3 built by tools/get-sdl3.ps1 (include, lib, bin)")
+if(EXISTS "${FM3_SDL3_DIR}/include/SDL3/SDL.h" AND EXISTS "${FM3_SDL3_DIR}/lib/SDL3.lib" AND EXISTS "${FM3_SDL3_DIR}/bin/SDL3.dll")
+    target_include_directories(fm3 PRIVATE "${FM3_SDL3_DIR}/include")
+    target_link_libraries(fm3 PRIVATE "${FM3_SDL3_DIR}/lib/SDL3.lib" delayimp)
+    target_link_options(fm3 PRIVATE /DELAYLOAD:SDL3.dll)
+    target_compile_definitions(fm3 PRIVATE FM3_SDL3=1)
+    file(GLOB FM3_SDL3_FILES "${FM3_SDL3_DIR}/bin/SDL3.dll" "${FM3_SDL3_DIR}/bin/libusb-1.0.dll" "${FM3_SDL3_DIR}/bin/SDL3-LICENSE.txt")
+    add_custom_command(TARGET fm3 POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FM3_SDL3_FILES} $<TARGET_FILE_DIR:fm3>)
+else()
+    message(STATUS "thirdparty/sdl3 is missing: built without native PlayStation / Nintendo pads (tools/get-sdl3.ps1)")
+    target_compile_definitions(fm3 PRIVATE FM3_SDL3=0)
+endif()
 
 # Session 43: XeSS's library and its licence beside fm3.exe (loaded at run time: the game runs without it).
 if(EXISTS "${CMAKE_SOURCE_DIR}/thirdparty/xess/bin/libxess.dll")

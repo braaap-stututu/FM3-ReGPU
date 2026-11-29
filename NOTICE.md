@@ -49,6 +49,18 @@ SOFTWARE.
 - `thirdparty/openxr` (session 37, not in the repository; VR): the OpenXR SDK headers and `openxr_loader.dll` from
   KhronosGroup/OpenXR-SDK-Source release 1.1.65 (`openxr_loader_windows-1.1.65.zip`, x64), Copyright The Khronos Group
   Inc. and contributors; Apache License 2.0 (`thirdparty/openxr/LICENSE`). The loader DLL ships beside `fm3.exe`.
+- `thirdparty/sdl3` (2026-11-29, not in the repository; native PlayStation / Nintendo controllers, `src/input/pads.cpp`),
+  fetched and built by `tools/get-sdl3.ps1`:
+  - SDL 3.4.20 (libsdl-org/SDL, tag `release-3.4.20`), Copyright (C) 1997-2026 Sam Lantinga; zlib licence
+    (`LICENSE.txt`, shipped beside `fm3.exe` as `SDL3-LICENSE.txt`). Built from its unchanged source as `SDL3.dll`.
+    SDL does not accept AI-written code: nothing in it is patched here and nothing from this project goes upstream.
+  - libusb 1.0.30 (libusb/libusb), LGPL 2.1 or later: its unmodified `libusb-1.0.dll` from libusb's own Windows
+    binaries ships beside `fm3.exe` and is loaded at run time by `SDL3.dll` (the Switch 2 pads' USB driver); source:
+    https://github.com/libusb/libusb.
+- `assets/glyphs.zip`, `tools/glyphs/` (2026-11-29): the PlayStation, Nintendo Switch, GameCube and keyboard button
+  icons are this project's own drawings (MIT, as the rest); the letters are set in the fonts of the PC that ran the
+  generator (Verdana, Arial). The console makers' names and button symbols are theirs; the icons only say which
+  button to press.
 - `thirdparty/aa` (session 36, the anti-aliasing filters, compiled into ReGPU's shaders; pinned commits in
   `thirdparty/aa/SOURCES.txt`):
   - `smaa/`: SMAA (`SMAA.hlsl`, `AreaTex.h`, `SearchTex.h`), Copyright (C) 2013 Jorge Jimenez, Jose I. Echevarria,

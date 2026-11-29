@@ -74,6 +74,10 @@
         <select id="language"></select>
       </label>
       <div class="hint" id="lang-note"></div>
+      <div class="toggle-row" data-tip="The game's English save messages say &quot;Please don't turn off your PC&quot; instead of &quot;your console&quot;. Other languages keep their wording. Read when the game starts.">
+        <div><div class="toggle-title">Say "PC" in save messages</div><div class="toggle-sub">Instead of "your console" (English)</div></div>
+        <button class="switch" id="pcText" role="switch"></button>
+      </div>
       <div class="toggle-row" data-tip="Leaves out the legal text, the logos and the intro video: the title screen comes up a few seconds after start.">
         <div><div class="toggle-title">Skip intro</div><div class="toggle-sub">Straight to the title screen</div></div>
         <button class="switch" id="skipIntro" role="switch"></button>
@@ -88,6 +92,26 @@
       </div>
     </section>
 
+    <section class="panel">
+      <div class="panel-head"><h2>Controls</h2></div>
+      <label class="field" data-tip="The button pictures in the game's menus, pop-ups and HUD. Xbox 360 is what the game ships with. Automatic picks the set for the PlayStation or Nintendo pad that is player 1 when the game starts (an Xbox pad or no pad: the game's own). PlayStation shows cross, circle, square, triangle, L1/R1 and L2/R2. Nintendo Switch goes by position, as a Switch pad plays through Steam (bottom button = B). GameCube goes by label (A is A), with Z for RB. Keyboard shows this port's keys (Enter, Backspace, Space, Y, Q/E, W/S, arrows). The controller picture in the game's options stays the Xbox 360 pad. Read when the game starts; the first start after a change takes a few seconds longer.">
+        <span>Button icons</span>
+        <select id="buttonIcons"></select>
+      </label>
+      <div class="toggle-row" data-tip="The game reads PlayStation and Nintendo pads itself, without Steam Input or DS4Windows: DualSense, DualShock 4, Switch Pro Controller, Joy-Cons and the GameCube adapter, with rumble. A DualShock 3 needs a driver on the PC (DsHidMini or Sony's). Switch 2 pads work on a USB cable only and need a WinUSB driver for the pad. Xbox pads work either way. Such a pad is the first player that has no Xbox pad. Turn this off if a tool already turns your pad into an Xbox pad and you get double input. Read when the game starts.">
+        <div><div class="toggle-title">PlayStation and Nintendo controllers</div><div class="toggle-sub">Read directly by the game</div></div>
+        <button class="switch" id="nativePads" role="switch"></button>
+      </div>
+      <div class="toggle-row" data-tip="In the menus the mouse is a pointer: left click selects, right click goes back, the wheel moves up and down, middle click is X and the side buttons are LB and RB. Pointing at a row of a list moves the game's highlight there, so a click chooses what you point at (in grids and on sliders a click selects what is highlighted). While driving, moving the mouse sideways turns the camera round the car, as rolling the right stick round its rim does (the window's height of movement turns it to the view behind); it goes back to the front 2 seconds after the mouse stops. The pointer is hidden while driving. Read when the game starts.">
+        <div><div class="toggle-title">Mouse</div><div class="toggle-sub">Click the menus, turn the camera while driving</div></div>
+        <button class="switch" id="mouse" role="switch"></button>
+      </div>
+      <label class="field" data-tip="How far the camera turns for a given mouse movement while driving. Normal: moving the mouse the window's height turns the view all the way round to the back. Read when the game starts.">
+        <span>Mouse camera speed</span>
+        <select id="mouseSensitivity"></select>
+      </label>
+      <div class="hint">Keyboard: Enter selects, Backspace goes back, W / S throttle and brake, A / D steer, Q / E shift, arrow keys move in menus, Escape pauses.</div>
+    </section>
     <section class="panel launch-panel">
       <div class="panel-head"><h2>Ready</h2></div>
       <div class="summary" id="summary"></div>
@@ -103,7 +127,7 @@
   <main class="page grid2" id="page-about" hidden>
     <section class="panel notes">
       <div class="panel-head"><h2>About FM3:ReGPU</h2></div>
-      <p>A native PC port of <b>Forza Motorsport 3</b> (Xbox 360). The game's PowerPC code is statically recompiled to x64 with XenonRecomp, it runs on its own implementation of the Xbox 360 kernel, and a native Direct3D 12 renderer (ReGPU) replaces the console's GPU.</p>
+      <p>A native PC port of <b>Forza Motorsport 3</b> (Xbox 360). The game's PowerPC code is statically recompiled to x64 with XenonRecomp, it runs on its own implementation of the Xbox 360 kernel, and ReGPU, a native Vulkan renderer, replaces the console's GPU.</p>
       <p>No game data is included: it plays from your own copy of the disc.</p>
       <p>Built the same way as the FM2 and FM4 ReGPU ports, and shares their kernel, renderer and this launcher.</p>
     </section>
@@ -119,6 +143,8 @@
       <h3>Thanks to</h3>
       <ul>
         <li><b>XenonRecomp</b> (hedge-dev): the recompiler the game code is built with</li>
+        <li><b>ReXenon</b> (zer0ducksgiven): the default recompiler of the game code</li>
+        <li><b>SDL</b> (libsdl.org) and <b>libusb</b>: PlayStation and Nintendo controllers</li>
         <li>Everyone who tests builds and reports bugs</li>
       </ul>
     </section>
@@ -189,6 +215,10 @@
         <input type="range" id="perfPreset" min="0" max="5" step="1">
       </label>
       <div class="hint" id="perfPreset-note"></div>
+      <label class="field" data-tip="Optimisations measured on a Steam Deck under Proton: Wine-friendly waits, cheaper audio decoder resets, faster multisampled surfaces on the Deck's driver, and a 120 fps cap (the Deck's screen shows 90 at most). The picture is the same. Auto turns it on when the game runs under Proton on a Steam Deck. Read when the game starts.">
+        <span>Steam Deck profile</span>
+        <select id="deck"></select>
+      </label>
     </section>
     </div>
     <section class="panel">

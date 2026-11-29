@@ -113,7 +113,15 @@ $regpuPatches = @(
 # Since 21 Nov 2026 (main, Vulkan): thirdparty/ReGPU is braaap-stututu/ReGPU's vulkan branch, which carries this whole stack
 # already (merged, then converted to Vulkan; the D3D12-only parts are gone). Nothing is applied to it. The list stays as
 # the record of what came from here; branch LegacyDX12 still applies it to upstream ReGPU 57143cb.
-$regpuPatches = @()
+# Except (since 27 Nov 2026): three additions main's game code needs that are not in the vulkan branch yet
+# (patches/README.md, the last three ReGPU rows). They are applied on top of the pinned commit, in this order.
+$regpuPatches = @(
+    'regpu-debug-findf-findu',       # debug server findf / findu: guest addresses holding a float / u32 in a range
+    'regpu-frame-feed',              # REGPU_FRAME_FEED + regpu::SetFrameFeedTag (src/hooks/stage_b.cpp)
+    'regpu-fetch-watch',             # regpu::SetFetchWatch / TakeFetchWatch / SetFetchWatchAux (src/hooks/live_camera.cpp)
+    'regpu-frame-feed-pause',        # regpu::SetFrameFeedPaused: the frame feed held while nobody reads it (src/input/mouse.cpp)
+    'regpu-wide-msaa-view'           # a half-width 4x view of the main picture is the wide pass too (21:9 yellow band)
+)
 
 function Invoke-Git { & git @args; if ($LASTEXITCODE -ne 0) { throw "git $args failed ($LASTEXITCODE)" } }
 

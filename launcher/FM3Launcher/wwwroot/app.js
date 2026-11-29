@@ -23,7 +23,7 @@ const COMPILE_CHOICES = [{ value: "auto", name: "Automatic" }, { value: "0", nam
 // Mild and up turn these on by themselves (src/gpu_host.cpp ApplyPerfPreset): shown on and locked there; Off and
 // Turbo leave them to their own switches.
 const PRESET_OPTIONS = ["oneTile", "halfRateMirror", "halfRateShadows", "halfRateReflections", "carLodFar"]
-const SWITCHES = ["vsync", "vrCameraMotion", "vrPace", "anisotropy", "anisoFromGame", "carLodFar", "hideShaderOverlay", "fpsPanel", "timer", "debugServer", "legacyDx12", "perfLog", "perfLogLight", "drawWorkers", "asyncPresent", "vramUploadRing", "dxcShaders", "eqaa", "oneTile", "halfRateMirror", "halfRateShadows", "halfRateReflections", "engineCrossfade", "telemetryOut", "stageB", "skipIntro", "updateCheck", "quickRace", "gridTest", "hyperShaderCuts", "igpuRootSig11", "igpuSpecConstants", "igpuHalfRegs", "igpuUmaNoArena", "igpuUmaTextures"]
+const SWITCHES = ["pcText", "nativePads", "mouse", "vsync","vrCameraMotion", "vrPace", "anisotropy", "anisoFromGame", "carLodFar", "hideShaderOverlay", "fpsPanel", "timer", "debugServer", "legacyDx12", "perfLog", "perfLogLight", "drawWorkers", "asyncPresent", "vramUploadRing", "dxcShaders", "eqaa", "oneTile", "halfRateMirror", "halfRateShadows", "halfRateReflections", "engineCrossfade", "telemetryOut", "stageB", "skipIntro", "updateCheck", "quickRace", "gridTest", "hyperShaderCuts", "igpuRootSig11", "igpuSpecConstants", "igpuHalfRegs", "igpuUmaNoArena", "igpuUmaTextures"]
 
 // ---- host calls
 
@@ -307,6 +307,10 @@ function render() {
 
   // play page
   fill($("language"), o.languages.map((l) => ({ value: l.id, name: l.name })), set.language)
+  if (o.buttonIcons) fill($("buttonIcons"), o.buttonIcons, set.buttonIcons)
+  if (o.mouseSensitivity) fill($("mouseSensitivity"), o.mouseSensitivity, set.mouseSensitivity)
+  if (o.deck) fill($("deck"), o.deck, set.deck)
+  $("mouseSensitivity").disabled = !set.mouse
   $("lang-note").textContent = o.missingLanguages.length
     ? `Your disc also has ${o.missingLanguages.join(", ")} text. Those can't be picked yet.` : ""
 
@@ -330,6 +334,7 @@ function render() {
   const testing = [set.timer ? "timer" : "", set.debugServer ? "debug server" : "", set.perfLog ? "performance log" : "", set.perfLogLight ? "light performance log" : ""].filter(Boolean)
   if (testing.length) line("Testing", testing.join(", "))
   line("Language", lang ? lang.name : "English")
+  if (o.buttonIcons && set.buttonIcons && set.buttonIcons !== "xbox") line("Button icons", named(o.buttonIcons, set.buttonIcons))
 
   const cl = $("checklist")
   cl.replaceChildren()
@@ -463,6 +468,9 @@ $("upscaler").onchange = (e) => change({ upscaler: e.target.value })
 $("upscale").onchange = (e) => change({ upscale: +e.target.value })
 $("sharpening").onchange = (e) => change({ sharpening: +e.target.value })
 $("language").onchange = (e) => change({ language: +e.target.value })
+$("buttonIcons").onchange = (e) => change({ buttonIcons: e.target.value })
+$("mouseSensitivity").onchange = (e) => change({ mouseSensitivity: e.target.value })
+$("deck").onchange = (e) => change({ deck: e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
 for (const k of SWITCHES) $(k).onclick = () => change({ [k]: !state.settings[k] })
 

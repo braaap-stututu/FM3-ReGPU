@@ -10,6 +10,14 @@
 //     changes; a mod folder starting with '_' or '.' is skipped.
 // Members we change are stored (not compressed); the rest are copied byte for byte. FM3_NO_OVERLAY=1 opens
 // the original zips (no built-in changes, no mods).
+//
+// FM3's own built-in changes (2026-11-29; the FM2/FM4 ones above don't fit FM3's UI and stay off):
+//   - button icons: settings.ini button_icons=playstation|switch|gamecube|keyboard (FM3_BUTTON_ICONS; anything
+//     else = the game's Xbox 360 icons; auto = the set that fits player 1's pad at start, src/input/pads). The chosen set's textures, drawn by tools/glyphs and carried in fm3.exe
+//     as the resource GLYPHS (assets/glyphs.zip: <set>/<member>), replace the members of that name in
+//     game:\Media\UI\Textures.zip (UI4\A_Button_F3.xds ...). A mod's file for the same member still wins.
+//   - "your PC": the English save messages ("Please don't turn off your console.") say PC instead; settings.ini
+//     pc_text=0 (FM3_PC_TEXT=0) keeps the game's wording.
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -21,8 +29,12 @@
 #include <string>
 #include <vector>
 
+#include <windows.h>
+
+#include "input/pads.h"
 #include "kernel/runtime.h"
 #include "log.h"
+#include "settings.h"
 #include "zip.h"
 
 namespace fs = std::filesystem;
@@ -155,14 +167,80 @@ bool PatchTable(std::vector<uint8_t>& t, const char16_t* from, const char16_t* t
     return false;
 }
 
+// ---- built-in (FM3): "your PC" in the save messages ------------------------------------------------------
+//
+// English only (Media\StringTables\EN.zip: Main.str, InGame.str, Livery.str, Storefront.str): "Saving content.
+// Please don't turn off your console." and its siblings. Other languages keep their wording.
+
+bool PcText()
+{
+    static const bool on = [] {
+        std::string v = GetSettings().Extra("pc_text");
+        if (const char* e = getenv("FM3_PC_TEXT"))
+            v = e;
+        return v != "0";
+    }();
+    return on;
+}
+
+// `from` becomes the shorter `to` (both ASCII) wherever it stands in an LSB2 table's strings (big-endian UTF-16,
+// each ended by a NUL and found by its offset): the rest of that string moves up and NULs fill the gap, so no
+// offset in the table moves. Returns how many were changed.
+int ReplaceInTable(std::vector<uint8_t>& t, const char* from, const char* to)
+{
+    const size_t a = strlen(from) * 2, b = strlen(to) * 2;
+    if (!a || b > a)
+        return 0;
+    int count = 0;
+    for (size_t i = 0; i + a + 2 <= t.size(); i += 2)
+    {
+        bool match = true;
+        for (size_t k = 0; match && k < a; k += 2)
+            match = t[i + k] == 0 && t[i + k + 1] == uint8_t(from[k / 2]);
+        if (!match)
+            continue;
+        size_t end = i + a; // this string's NUL
+        while (end + 2 <= t.size() && (t[end] || t[end + 1]))
+            end += 2;
+        if (end + 2 > t.size())
+            break;
+        for (size_t k = 0; k < b; k += 2)
+            t[i + k] = 0, t[i + k + 1] = uint8_t(to[k / 2]);
+        memmove(&t[i + b], &t[i + a], end - (i + a));
+        std::fill(t.begin() + ptrdiff_t(end - (a - b)), t.begin() + ptrdiff_t(end), uint8_t(0));
+        count++;
+    }
+    return count;
+}
+
+bool LegacyPatches()
+{
+    // The FM2/FM4 UI edits further down (quit button, footer). FM3's UI differs, so none apply; kept for reference.
+    static const bool on = getenv("FM3_LEGACY_UI_PATCHES") != nullptr;
+    return on;
+}
+
+// True when BuiltIn below may change a member of this zip (so its members are worth unpacking to look).
+bool HasBuiltIn(const std::string& zip)
+{
+    if (zip == "media/stringtables/en.zip")
+        return PcText();
+    return LegacyPatches() && (zip == "media/ui.zip" || (zip.size() >= 9 && zip.compare(zip.size() - 9, 9, "media.zip") == 0));
+}
+
 // Built-in changes to one member: true if it was changed. `zip` is the zip's path under its root
 // ("media/ui.zip"), `member` the member's lowercase name.
 bool BuiltIn(const std::string& zip, const std::string& member, std::vector<uint8_t>& data)
 {
-    // FM3: the patches below are FM2/FM4 UI edits (quit button, footer). FM3's UI differs, so
-    // none apply; mods (below) still overlay members. Kept for reference.
-    static const bool fm2fm4Patches = getenv("FM3_LEGACY_UI_PATCHES") != nullptr;
-    if (!fm2fm4Patches)
+    if (zip == "media/stringtables/en.zip")
+    {
+        if (!PcText() || member.size() < 4 || member.compare(member.size() - 4, 4, ".str") != 0)
+            return false;
+        const int n = ReplaceInTable(data, "turn off your console", "turn off your PC") +
+                      ReplaceInTable(data, "TURN OFF YOUR CONSOLE", "TURN OFF YOUR PC");
+        return n > 0;
+    }
+    if (!LegacyPatches())
         return false;
     if (zip.size() >= 9 && zip.compare(zip.size() - 9, 9, "media.zip") == 0)
     {
@@ -190,7 +268,17 @@ struct ModFile
 {
     std::string member; // as it goes in the zip ('/', the mod's own case)
     fs::path file;
+    std::vector<uint8_t> data; // instead of `file`: a built-in replacement (a button icon)
+    bool builtIn = false;
 };
+
+std::vector<uint8_t> ReadMod(const ModFile& m)
+{
+    if (m.builtIn)
+        return m.data;
+    std::ifstream in(m.file, std::ios::binary);
+    return std::vector<uint8_t>{ std::istreambuf_iterator<char>(in), {} };
+}
 
 // The mods' files for one zip, in apply order (mods by name; a later mod wins).
 std::vector<ModFile> ModFiles(const std::string& zip)
@@ -279,6 +367,61 @@ struct Writer
     }
 };
 
+// ---- built-in (FM3): button icons -------------------------------------------------------------------------
+
+// The set settings.ini asks for ("" = the game's own Xbox 360 icons).
+std::string ButtonIcons()
+{
+    static const std::string set = [] {
+        std::string v = Lower(GetSettings().Extra("button_icons"));
+        if (const char* e = getenv("FM3_BUTTON_ICONS"))
+            v = Lower(e);
+        // auto: what fits player 1's pad when the game starts (a native PlayStation / Nintendo pad, src/input/pads;
+        // an Xbox pad or no pad = the game's own). A pad plugged in later changes nothing until the next start.
+        if (v == "auto")
+        {
+            v = pads::AutoIcons(2500);
+            Log("overlay: button_icons=auto: %s", v.empty() ? "the game's own (no PlayStation / Nintendo pad is player 1)" : v.c_str());
+        }
+        for (const char* name : { "playstation", "switch", "gamecube", "keyboard" })
+            if (v == name)
+                return std::string(name);
+        return std::string();
+    }();
+    return set;
+}
+
+// assets/glyphs.zip, compiled into fm3.exe (src/fm3.rc: GLYPHS RCDATA).
+const std::vector<uint8_t>& IconArchive()
+{
+    static const std::vector<uint8_t> zip = [] {
+        std::vector<uint8_t> v;
+        if (HRSRC r = FindResourceW(nullptr, L"GLYPHS", MAKEINTRESOURCEW(10) /* RT_RCDATA */))
+            if (HGLOBAL h = LoadResource(nullptr, r))
+                if (const void* p = LockResource(h))
+                    v.assign(static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + SizeofResource(nullptr, r));
+        return v;
+    }();
+    return zip;
+}
+
+// The chosen set's textures as replacements for members of Media\UI\Textures.zip (none for any other zip).
+std::vector<ModFile> IconFiles(const std::string& zip)
+{
+    std::vector<ModFile> files;
+    const std::string set = zip == "media/ui/textures.zip" ? ButtonIcons() : std::string();
+    if (set.empty())
+        return files;
+    const std::string prefix = set + "/";
+    ForEachZipMember(IconArchive(), prefix.c_str(), [&](const std::string& n, const std::vector<uint8_t>& d) {
+        if (n.size() > prefix.size() && Lower(n).rfind(prefix, 0) == 0)
+            files.push_back({ n.substr(prefix.size()), {}, d, true });
+    });
+    if (files.empty())
+        Log("overlay: button_icons=%s, but this build carries no such icons", set.c_str());
+    return files;
+}
+
 // The zip with its members changed (built in, then mods). `changed` counts the members that differ.
 bool Rewrite(const std::string& zipName, const std::vector<uint8_t>& zip, const std::vector<ModFile>& mods, std::vector<uint8_t>& result,
     int& changed)
@@ -294,14 +437,18 @@ bool Rewrite(const std::string& zipName, const std::vector<uint8_t>& zip, const 
     std::map<std::string, const ModFile*> modByMember; // the last mod wins
     for (const ModFile& m : mods)
         modByMember[Lower(m.member)] = &m;
-    // Members to inflate and change: by name, from one pass over the archive.
+    // Members to inflate and change: by name, from one pass over the archive. Only for a zip with built-in
+    // changes: a replaced member needs no unpacking, and Textures.zip has 4,152 of them.
     std::map<std::string, std::vector<uint8_t>> inflated;
-    ForEachZipMember(zip, "", [&](const std::string& n, const std::vector<uint8_t>& d) {
-        std::vector<uint8_t> copy = d;
-        const std::string l = Lower(n);
-        if (modByMember.count(l) || BuiltIn(zipName, l, copy))
-            inflated.emplace(l, std::move(copy));
-    });
+    if (HasBuiltIn(zipName))
+        ForEachZipMember(zip, "", [&](const std::string& n, const std::vector<uint8_t>& d) {
+            const std::string l = Lower(n);
+            if (modByMember.count(l))
+                return;
+            std::vector<uint8_t> copy = d;
+            if (BuiltIn(zipName, l, copy))
+                inflated.emplace(l, std::move(copy));
+        });
     const uint32_t count = U16(&zip[eocd + 10]), cdOffset = U32(&zip[eocd + 16]);
     Writer w;
     size_t p = cdOffset;
@@ -323,8 +470,7 @@ bool Rewrite(const std::string& zipName, const std::vector<uint8_t>& zip, const 
         const std::string l = Lower(name);
         if (auto mod = modByMember.find(l); mod != modByMember.end())
         {
-            std::ifstream in(mod->second->file, std::ios::binary);
-            w.Stored(name, std::vector<uint8_t>{ std::istreambuf_iterator<char>(in), {} });
+            w.Stored(name, ReadMod(*mod->second));
             modByMember.erase(mod);
             changed++;
         }
@@ -338,21 +484,27 @@ bool Rewrite(const std::string& zipName, const std::vector<uint8_t>& zip, const 
     }
     for (const auto& [l, m] : modByMember) // new files from mods
     {
-        std::ifstream in(m->file, std::ios::binary);
-        w.Stored(m->member, std::vector<uint8_t>{ std::istreambuf_iterator<char>(in), {} });
+        if (m->builtIn) // (an icon the game's zip has no member for: nothing would read it)
+            continue;
+        w.Stored(m->member, ReadMod(*m));
         changed++;
     }
     result = w.Finish();
     return true;
 }
 
-// What the overlay depends on: the zip, the mods' files, and this code's version.
-std::string Stamp(const fs::path& zip, const std::vector<ModFile>& mods)
+// What the overlay depends on: the zip, the mods' files, the built-in changes that are on, and this code's version.
+std::string Stamp(const std::string& name, const fs::path& zip, const std::vector<ModFile>& mods)
 {
     std::error_code ec;
-    std::string s = "overlay 3 " + std::to_string(fs::file_size(zip, ec)) + " " + std::to_string(fs::last_write_time(zip, ec).time_since_epoch().count());
+    std::string s = "overlay 4 " + std::to_string(fs::file_size(zip, ec)) + " " + std::to_string(fs::last_write_time(zip, ec).time_since_epoch().count());
+    if (name == "media/stringtables/en.zip" && PcText())
+        s += "\npc-text 1";
     for (const ModFile& m : mods)
-        s += "\n" + m.file.string() + " " + std::to_string(fs::file_size(m.file, ec)) + " " + std::to_string(fs::last_write_time(m.file, ec).time_since_epoch().count());
+        if (m.builtIn)
+            s += "\nicon " + m.member + " " + std::to_string(m.data.size()) + " " + std::to_string(Crc32(m.data.data(), m.data.size()));
+        else
+            s += "\n" + m.file.string() + " " + std::to_string(fs::file_size(m.file, ec)) + " " + std::to_string(fs::last_write_time(m.file, ec).time_since_epoch().count());
     return s;
 }
 }
@@ -371,8 +523,11 @@ fs::path ZipOverlay(const std::string& zip, const fs::path& host)
     if (auto it = done.find(key); it != done.end())
         return it->second;
     fs::path result = host;
-    const std::vector<ModFile> mods = ModFiles(zip);
-    const bool builtIn = zip == "media/ui.zip" || zip == "media.zip";
+    // The built-in button icons first, so that a mod's file for the same member wins.
+    std::vector<ModFile> mods = IconFiles(zip);
+    for (ModFile& m : ModFiles(zip))
+        mods.push_back(std::move(m));
+    const bool builtIn = HasBuiltIn(zip);
     if (builtIn || !mods.empty())
     {
         std::error_code ec;
@@ -380,7 +535,7 @@ fs::path ZipOverlay(const std::string& zip, const fs::path& host)
         std::string flat = Lower(host.parent_path().filename().string() + "_" + zip);
         std::replace(flat.begin(), flat.end(), '/', '_');
         const fs::path patched = dir / flat, stampFile = dir / (flat + ".stamp");
-        const std::string want = Stamp(host, mods);
+        const std::string want = Stamp(zip, host, mods);
         std::string have;
         {
             std::ifstream in(stampFile, std::ios::binary);

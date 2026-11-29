@@ -327,6 +327,9 @@ public sealed class Bridge
                 upscale = Options.Upscale.Select(x => new { value = x.Value, name = x.Name }),
                 sharpening = Options.Sharpening.Select(x => new { value = x.Value, name = x.Name }),
                 languages = Options.InstalledLanguages().Select(l => new { id = l.Id, code = l.Code, name = l.Name }),
+                buttonIcons = Options.ButtonIcons.Select(x => new { value = x.Value, name = x.Name }),
+                mouseSensitivity = Options.MouseSensitivity.Select(x => new { value = x.Value, name = x.Name }),
+                deck = Options.Deck.Select(x => new { value = x.Value, name = x.Name }),
                 missingLanguages = Directory.Exists(stringTables)
                     ? new[] { "CZ", "HU", "MX" }.Where(c => File.Exists(Path.Combine(stringTables, c + ".zip"))).ToArray() : [],
             },

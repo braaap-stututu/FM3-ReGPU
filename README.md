@@ -147,6 +147,32 @@ doesn't work in the retail game).
 Keyboard: Return = A, Backspace = B, Space = X, Y = Y, Escape = Start, Tab = Back, arrow keys = D-pad,
 W / S = throttle / brake, A / D = steer, Q / E = LB / RB, J L I K = right stick. Controllers work through XInput.
 
+**Mouse:** in the menus the mouse is a pointer: left click selects, right click goes back, the wheel moves up and
+down, middle click is X, the side buttons are LB / RB; pointing at a row of a list moves the game's highlight there, so
+a click chooses what you point at; on side-by-side choices (class, car and track tiles) a click beside the framed one
+moves the choice that way, and Shift+wheel (or a tilting wheel) moves left and right. While driving, moving
+the mouse sideways turns the camera round the car (the window's height of movement = the view behind), and it goes
+back to the front 2 seconds after the mouse stops. `mouse=0` in `settings.ini` (launcher: "Mouse") turns it off,
+`mouse_sensitivity=` scales the camera. Details and what was measured: `src/input/mouse.cpp`.
+
+**PlayStation and Nintendo controllers** are read by the game itself (through SDL3, no Steam Input or DS4Windows
+needed): DualSense, DualShock 4, Switch Pro Controller, Joy-Cons and the GameCube adapter, with rumble. A DualShock 3
+needs a driver on the PC (DsHidMini or Sony's sixaxis). Switch 2 pads work on a USB cable only and need a WinUSB driver
+for the pad (for example with Zadig); Bluetooth is not supported by SDL yet. Such a pad is the first player that has no
+Xbox pad. A Switch pad's buttons go by position (its B is the game's A), a GameCube pad's by label; `native_pads=0`
+(launcher: "PlayStation and Nintendo controllers") turns it off, e.g. when another tool already turns the pad into an
+Xbox pad. Needs `thirdparty\sdl3`: `powershell -ExecutionPolicy Bypass -File tools\get-sdl3.ps1` fetches the SDL 3.4.20
+source and libusb 1.0.30 and builds `SDL3.dll`; without it the game builds without this. Only simulated pads have been
+tested so far (`FM3_PAD_TEST`, `src/input/pads.cpp`): no real one yet.
+
+**Button icons:** the launcher's Play tab > Game > "Button icons" (`button_icons=` in `settings.ini`) shows PlayStation,
+Nintendo Switch, GameCube or keyboard icons in the game's menus, pop-ups and HUD instead of the Xbox 360 ones
+("Automatic" = the set of the PlayStation or Nintendo pad that is player 1 when the game starts). They are
+drawn by `tools\glyphs\make_glyphs.ps1` (our own art, `assets\glyphs.zip`, compiled into `fm3.exe`); Switch goes by
+position (bottom button = B, as through Steam), GameCube by label. The controller picture in the game's options and
+texts that name a button in words stay as they are. The English save messages say "Please don't turn off your PC"
+(`pc_text=0` keeps "your console").
+
 ## Layout
 | Path | What |
 |---|---|

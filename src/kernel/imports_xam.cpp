@@ -13,6 +13,8 @@
 #include "hooks/grid_test.h"
 #include "hooks/data_out.h"
 #include "hooks/live_camera.h"
+#include "input/mouse.h"
+#include "input/pads.h"
 #include "input/wheel/wheel_system.h"
 #include "kernel/imports.h"
 #include "kernel/runtime.h"
@@ -528,6 +530,49 @@ int XInputIndex(uint32_t user)
     return i >= 0 && i < XUSER_MAX_COUNT ? i : -1;
 }
 
+// Native PlayStation / Nintendo pads (src/input/pads, 2026-11-29) fill the players that have no XInput pad, in order:
+// with nothing on XInput the first native pad is player 1; with one Xbox pad it is player 2. For that, whether XInput
+// pad i is connected: noted by every read of the pad itself, else asked at most twice a second (an empty slot is slow
+// to ask).
+struct XInputSeen
+{
+    std::atomic<bool> known{ false }, on{ false };
+    std::atomic<int64_t> atMs{ 0 };
+};
+XInputSeen g_xinputSeen[XUSER_MAX_COUNT];
+
+int64_t InputNowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void NoteXInput(int i, bool on)
+{
+    g_xinputSeen[i].on = on;
+    g_xinputSeen[i].atMs = InputNowMs();
+    g_xinputSeen[i].known = true;
+}
+
+bool XInputConnected(int i)
+{
+    if (!g_xinputSeen[i].known || InputNowMs() - g_xinputSeen[i].atMs > 500)
+    {
+        XINPUT_STATE x{};
+        NoteXInput(i, XInputGetState(DWORD(i), &x) == ERROR_SUCCESS);
+    }
+    return g_xinputSeen[i].on;
+}
+
+// The native pad slot of the player whose XInput pad `pad` is not connected.
+int NativeSlot(int pad)
+{
+    int n = 0;
+    for (int i = 0; i < pad; i++)
+        if (!XInputConnected(i))
+            n++;
+    return n;
+}
+
 // Returns false if nothing is connected for this user. gameRead: the game reads the state (not its
 // capabilities or vibration), which moves a wheel's H-pattern gear request on.
 bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
@@ -546,21 +591,46 @@ bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
         s.rx = p.rx;
         s.ry = p.ry;
     }
-    else if (const int pad = isWheel ? -1 : XInputIndex(user); pad >= 0 && XInputGetState(DWORD(pad), &x) == ERROR_SUCCESS)
+    else if (const int pad = isWheel ? -1 : XInputIndex(user); pad >= 0)
     {
-        connected = true;
-        s.buttons = x.Gamepad.wButtons; // same bit layout as the 360
-        s.leftTrigger = x.Gamepad.bLeftTrigger;
-        s.rightTrigger = x.Gamepad.bRightTrigger;
-        s.lx = x.Gamepad.sThumbLX;
-        s.ly = x.Gamepad.sThumbLY;
-        s.rx = x.Gamepad.sThumbRX;
-        s.ry = x.Gamepad.sThumbRY;
+        const bool xinput = XInputGetState(DWORD(pad), &x) == ERROR_SUCCESS;
+        NoteXInput(pad, xinput);
+        if (xinput)
+        {
+            connected = true;
+            s.buttons = x.Gamepad.wButtons; // same bit layout as the 360
+            s.leftTrigger = x.Gamepad.bLeftTrigger;
+            s.rightTrigger = x.Gamepad.bRightTrigger;
+            s.lx = x.Gamepad.sThumbLX;
+            s.ly = x.Gamepad.sThumbLY;
+            s.rx = x.Gamepad.sThumbRX;
+            s.ry = x.Gamepad.sThumbRY;
+        }
+        else if (pads::State n; pads::Read(NativeSlot(pad), n)) // a PlayStation / Nintendo pad (src/input/pads)
+        {
+            connected = true;
+            s.buttons = n.buttons;
+            s.leftTrigger = n.leftTrigger;
+            s.rightTrigger = n.rightTrigger;
+            s.lx = n.lx;
+            s.ly = n.ly;
+            s.rx = n.rx;
+            s.ry = n.ry;
+        }
     }
     if (user == 0)
     {
         connected = true;
         AddKeyboard(s, isWheel);
+        // The mouse (src/input/mouse.cpp): a pointer in the menus, the camera (the right stick) while driving. Not on a
+        // wheel's right stick, which carries its shifter.
+        if (gameRead)
+        {
+            int16_t rx = s.rx, ry = s.ry;
+            mouse::Apply(s.buttons, rx, ry);
+            if (!isWheel)
+                s.rx = rx, s.ry = ry;
+        }
         if (GridTestPressA()) // grid_test=1: A presses from boot to the race start (src/hooks/grid_test.cpp)
             s.buttons |= XINPUT_GAMEPAD_A;
         static LiveSwitch autoStart("FM3_AUTOSTART");
@@ -900,13 +970,17 @@ GUEST_EXPORT(XamInputSetState)
         Return(ctx, X_ERROR_DEVICE_NOT_CONNECTED);
         return;
     }
-    // A racing wheel's rumble isn't played (no force feedback yet); a pad's goes to its XInput pad.
+    // A racing wheel's rumble isn't played (no force feedback yet); a pad's goes to its XInput pad, or to the native
+    // pad that is this player when there is none (src/input/pads).
     if (const int pad = XInputIndex(user); ctx.r5.u32 && pad >= 0 && int(user) >= WheelInput().Wheels())
     {
         XINPUT_VIBRATION v{};
         v.wLeftMotorSpeed = __builtin_bswap16(*GuestPtr<uint16_t>(ctx.r5.u32));
         v.wRightMotorSpeed = __builtin_bswap16(*GuestPtr<uint16_t>(ctx.r5.u32 + 2));
-        XInputSetState(DWORD(pad), &v); // ignored when no pad is connected
+        if (XInputConnected(pad))
+            XInputSetState(DWORD(pad), &v);
+        else
+            pads::Rumble(NativeSlot(pad), v.wLeftMotorSpeed, v.wRightMotorSpeed);
     }
     Return(ctx, X_ERROR_SUCCESS);
 }

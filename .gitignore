@@ -35,3 +35,5 @@ config/fm3_rexenon_exp.toml
 /thirdparty/xess/
 # tools/get-toolchain.ps1: the portable build toolchain (GitHub issue #2)
 /toolchain/
+# tools/get-sdl3.ps1: SDL 3 source, libusb and the built SDL3.dll (native controllers)
+/thirdparty/sdl3/

@@ -68,6 +68,12 @@ void ApplyCapFor(uint32_t index)
 }
 }
 
+// The renderer's scenario as last set up: 0 the front end (and photo mode), 1 a race (src/input/mouse.cpp).
+uint32_t FrontEndScenario()
+{
+    return g_lastIndex;
+}
+
 void FrontEndRateScenario(uint32_t index)
 {
     g_lastIndex = index;

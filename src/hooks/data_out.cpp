@@ -212,6 +212,11 @@ void DataOutPlayerPhysics(uint32_t physics)
     g_physics.store(physics, std::memory_order_relaxed);
 }
 
+uint32_t DataOutPhysicsObject()
+{
+    return g_physics.load(std::memory_order_relaxed);
+}
+
 void DataOutSteerInput(float steer)
 {
     g_steer.store(steer, std::memory_order_relaxed);

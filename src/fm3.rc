@@ -2,3 +2,7 @@
 // default.xex's XDBF resource): fm3.exe's icon in Explorer and the game window's class icon (ReGPU's presenter
 // loads icon id 1 from the exe).
 1 ICON "../assets/fm3.ico"
+
+// The button icon sets (PlayStation, Nintendo Switch, GameCube, keyboard): assets/glyphs.zip, drawn and packed by
+// tools/glyphs/make_glyphs.ps1, read by src/kernel/zip_overlay.cpp (settings.ini button_icons).
+GLYPHS RCDATA "../assets/glyphs.zip"

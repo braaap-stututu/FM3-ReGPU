@@ -1,0 +1,39 @@
+diff --git a/src/gpu/renderer.cpp b/src/gpu/renderer.cpp
+index ed104a4..efce912 100644
+--- a/src/gpu/renderer.cpp
++++ b/src/gpu/renderer.cpp
+@@ -628,7 +628,33 @@ float HelperPassScale(float passScale, uint32_t big)
+ // The main view's pass: the frame's pitch (1280; PGR3's 1024-wide races 1024..1040).
+ bool WidePass()
+ {
+-    const uint32_t pitch = gpureg::Get(0x2000 /* RB_SURFACE_INFO */) & 0x3FFF;
++    const uint32_t surface = gpureg::Get(0x2000 /* RB_SURFACE_INFO */);
++    uint32_t pitch = surface & 0x3FFF;
++    // A view of the main pass's EDRAM in another MSAA mode (a title clearing its 1280-wide 1x or 2x picture through a
++    // 640-wide 4x view) is the main pass too: on an output wider than 16:9 it must cover the widened surface, or the
++    // columns past 16:9 keep the last pass's colour (FM3 at 21:9: a yellow band right of the 16:9 area with one guest
++    // tile, grey without). REGPU_NO_WIDE_MSAA_VIEW=1: by the view's own pitch, as before (A/B).
++    static LiveSwitch noWideView("REGPU_NO_WIDE_MSAA_VIEW");
++    if (pitch < FrameW() && !noWideView)
++    {
++        const uint32_t msaa = (surface >> 16) & 3;
++        int native = -1;
++        if (Color64Bpp())
++        {
++            const uint32_t key = LayoutKey(surface), entry = NativeSlot64(key).load(std::memory_order_relaxed);
++            if (entry >> 2 == key && (entry & 3) != msaa)
++                native = int(entry & 3);
++        }
++        if (native < 0)
++        {
++            // (the layout drawn at this base and row width, 1x included: ForeignNativeMsaa leaves 1x surfaces out)
++            const uint32_t key = LayoutKey(surface), entry = NativeSlot(key).load(std::memory_order_relaxed);
++            if (entry >> 2 == key && (entry & 3) != msaa)
++                native = int(entry & 3);
++        }
++        if (native >= 0)
++            pitch = pitch * MsaaAcross(msaa) / MsaaAcross(uint32_t(native));
++    }
+     return pitch >= FrameW() && pitch <= FramePitch();
+ }
+ // VR stereo (gpu.cpp stereo::): the eye being drawn, as a clip-space x offset (0: none).

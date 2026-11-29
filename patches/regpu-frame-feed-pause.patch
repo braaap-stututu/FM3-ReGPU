@@ -1,0 +1,58 @@
+diff --git a/include/regpu/regpu.h b/include/regpu/regpu.h
+index 8664096..d07f1bd 100644
+--- a/include/regpu/regpu.h
++++ b/include/regpu/regpu.h
+@@ -287,6 +287,9 @@ void SetFrameLimit(uint32_t maxFps, bool vsync);
+ // REGPU_FRAME_FEED (renderer.cpp): a number the host writes into the feed's header with every frame (the FM3 port: its
+ // renderer scenario and stage B), so a reader knows what the frames show.
+ void SetFrameFeedTag(uint32_t tag);
++// Holds the frame feed (no copies, no writes) until it is resumed: for a host that reads it only now and then (the
++// FM3 port: while its mouse pointer is used in a menu). The feed itself is turned on with REGPU_FRAME_FEED.
++void SetFrameFeedPaused(bool paused);
+ // A watch on one vertex fetch constant (renderer.cpp FetchWatchDraw): while on, each draw reading fetch constant `slot`
+ // with a buffer of `bytes` (0: any size) is recorded (its address, size and six float4 constants of the draw), each
+ // address once a frame.
+diff --git a/src/gpu/renderer.cpp b/src/gpu/renderer.cpp
+index f44871e..ed104a4 100644
+--- a/src/gpu/renderer.cpp
++++ b/src/gpu/renderer.cpp
+@@ -18199,14 +18199,16 @@ struct FrameFeed
+ };
+ FrameFeed g_feed;
+ std::atomic<uint32_t> g_feedTag{ 0 };
++std::atomic<bool> g_feedPaused{ false }; // regpu::SetFrameFeedPaused
+ 
+ bool FeedOn()
+ {
+-    // (read again every 2 s while off: a host may turn it on after start, as the FM3 port's stage B does)
++    // (read again four times a second while off: a host may turn it on after start, as the FM3 port's stage B and
++    // its mouse pointer do)
+     static std::chrono::steady_clock::time_point nextLook{};
+     if (!g_feed.on && std::chrono::steady_clock::now() >= nextLook)
+     {
+-        nextLook = std::chrono::steady_clock::now() + std::chrono::seconds(2);
++        nextLook = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+         const char* p = getenv("REGPU_FRAME_FEED");
+         g_feed.on = p && *p && strcmp(p, "0") != 0;
+         if (g_feed.on)
+@@ -18223,7 +18225,7 @@ bool FeedOn()
+ // While the frame is recorded: the shown image into a free slot, if one is due.
+ void FeedCopy(vk::Image* src)
+ {
+-    if (!FeedOn() || !src)
++    if (!FeedOn() || !src || g_feedPaused.load(std::memory_order_relaxed))
+         return;
+     const auto now = std::chrono::steady_clock::now();
+     if (std::chrono::duration<double>(now - g_feed.last).count() < 1.0 / g_feed.hz)
+@@ -18355,6 +18357,11 @@ void regpu::SetFrameFeedTag(uint32_t tag)
+     g_feedTag.store(tag, std::memory_order_relaxed);
+ }
+ 
++void regpu::SetFrameFeedPaused(bool paused)
++{
++    g_feedPaused.store(paused, std::memory_order_relaxed);
++}
++
+ 
+ void regpu::SetFetchWatch(bool on, uint32_t slot, uint32_t bytes, const uint32_t constants[6])
+ {
