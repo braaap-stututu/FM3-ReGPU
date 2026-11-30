@@ -420,9 +420,35 @@ struct NamePacket
     uint32_t metallic; // 1: Metallic.xml paint settings
     char name[44]; // media name, e.g. HON_CRXsi_91
     double time;
+    char driver[32]; // v2: the driver's name as the HUD's name tags show it (e.g. K.Kato; the player's profile name)
 };
 #pragma pack(pop)
-static_assert(sizeof(NamePacket) == 72, "live name packet layout");
+static_assert(sizeof(NamePacket) == 104, "live name packet layout");
+
+// The car's driver name (2026-11-30, found by searching memory for AIPlayers last names on the frozen grid): a
+// wide string object at car +0x1350, UTF-16BE: the text inline when its capacity (+0x1364) is 7 or less, else a
+// pointer to it at +0x1350; the length at +0x1360. Copied as ASCII ('?' for anything else).
+constexpr uint32_t kDriverName = 0x1350;
+static void DriverName(const uint8_t* base, uint32_t car, char* out, size_t size)
+{
+    out[0] = 0;
+    const uint32_t len = Load32(base, car + kDriverName + 0x10), cap = Load32(base, car + kDriverName + 0x14);
+    if (len == 0 || len >= size || cap < len || cap > 4096)
+        return;
+    uint32_t text = car + kDriverName;
+    if (cap > 7)
+    {
+        text = Load32(base, car + kDriverName);
+        if (text < 0x40000000 || text >= 0x80000000)
+            return;
+    }
+    for (uint32_t i = 0; i < len; i++)
+    {
+        const uint16_t c = uint16_t((base[text + 2 * i] << 8) | base[text + 2 * i + 1]);
+        out[i] = c >= 0x20 && c < 0x7F ? char(c) : '?';
+    }
+    out[len] = 0;
+}
 
 // Diagnostic (FM3_LIVE_CAM_SCAN=1): where the car loop's arguments hold a copy of the camera: any 3x3 (16-byte stride)
 // within 0.02 of the director's current view rotation, plus the translation row next to it, every 2 s.
@@ -1243,8 +1269,9 @@ void LiveCarDrawn(uint8_t* base, uint32_t car, const uint32_t args[7])
                 }
                 NamePacket n = {};
                 memcpy(n.magic, "FM3N", 4);
-                n.version = 1;
+                n.version = 2;
                 n.car = nc;
+                DriverName(base, nc, n.driver, sizeof(n.driver));
                 n.metallic = strstr(text, "\\Metallic.xml") ? 1 : 0;
                 if (const char* c = strstr(text, "\\ColorShaderSettings"))
                 {
@@ -1271,7 +1298,7 @@ void LiveCarDrawn(uint8_t* base, uint32_t car, const uint32_t args[7])
                 if (logged[ns] != nc)
                 {
                     logged[ns] = nc;
-                    Log("live: car %08X settings \"%s\" -> FM3N \"%s\" colour %u", nc, text, n.name, n.color);
+                    Log("live: car %08X settings \"%s\" -> FM3N \"%s\" colour %u driver \"%s\"", nc, text, n.name, n.color, n.driver);
                 }
                 n.time = p.time;
                 sendto(s, reinterpret_cast<const char*>(&n), int(sizeof(n)), 0, reinterpret_cast<const sockaddr*>(&target.addr),
