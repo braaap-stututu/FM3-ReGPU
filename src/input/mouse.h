@@ -9,3 +9,11 @@ namespace mouse
 // not in front.
 void Apply(uint16_t& buttons, int16_t& rx, int16_t& ry);
 }
+
+struct PPCContext;
+namespace mouse
+{
+// On the game's thread, right after it read the pad (XamInputGetState): moves the menu list's highlight straight to the
+// row under the pointer with the list's own call, instead of d-pad presses one row at a time.
+void Jump(PPCContext& ctx);
+}

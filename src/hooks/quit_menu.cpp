@@ -1,4 +1,4 @@
-﻿// A QUIT item at the bottom of the career MAIN MENU (GO RACE ... SET DIFFICULTY), which quits as FM2:ReGPU's quit
+// A QUIT item at the bottom of the career MAIN MENU (GO RACE ... SET DIFFICULTY), which quits as FM2:ReGPU's quit
 // does: shader/pipeline caches saved, then the process ends.
 //
 // sub_82394068 builds the menu tree once into the global at 0x82C37C2C: nodes 0-3 are sections (sub_82453048),
@@ -6,7 +6,7 @@
 // a node calls sub_82394FE0(menu, node), which looks the node's action up in menu+324. QUIT is node 29, handled
 // before that lookup. Its label is the game's own "EXIT" (the help bar's).
 //
-// Choosing it opens the game's YES / NO pop-up (screen 106) with "QUIT GAME"; YES quits, NO closes the pop-up.
+// Choosing it opens the game's white YES / NO pop-up (screen 105) with "QUIT GAME"; YES quits, NO closes the pop-up.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -123,7 +123,7 @@ void UserString(PPCContext& ctx, uint32_t holder, const char* text)
     StoreBE32(holder, s);
 }
 
-// Opens the game's YES / NO pop-up (screen 106) over the menu, built as the pause menu's "QUIT RACE" one is
+// Opens the game's white YES / NO pop-up (screen 105) over the menu, built as the pause menu's "QUIT RACE" one is
 // (sub_823995D8). The choice comes back to the menu as its node: YES 30, NO 31.
 void Confirm(PPCContext& ctx, uint32_t menu)
 {
@@ -202,7 +202,9 @@ void Confirm(PPCContext& ctx, uint32_t menu)
     GuestCall(ctx, 0x82340BF8);
     StoreBE32(f + 100, dialog);
     ctx.r3.u64 = menu;
-    ctx.r4.u64 = 106;
+    // 105 is the solid white box the game's own option dialogs use (sub_82340D38); 106 is the see-through one.
+    static const char* scr = getenv("FM3_QUIT_SCREEN");
+    ctx.r4.u64 = scr ? uint32_t(atoi(scr)) : 105;
     ctx.r5.u64 = f + 100;
     GuestCall(ctx, 0x823311F8);
     ctx.r3.u64 = vec;
