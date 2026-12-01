@@ -3,7 +3,9 @@
 #   powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1 [-Version x.y.z] [-NoGameBuild]
 # Needs: build\rel\fm3.exe built (the game is rebuilt first unless -NoGameBuild; close it), the .NET 9 SDK,
 # Inno Setup 6 (winget install JRSoftware.InnoSetup). No game files are packed: see installer\fm3.iss.
-param([string]$Version = "", [switch]$NoGameBuild)
+# -BuildDir: the game build to package (default build\rel; e.g. a clean build of committed sources only).
+# -NoLegacy: leave the Legacy DX12 build out even when build\legacy exists (an update then removes it from installs).
+param([string]$Version = "", [switch]$NoGameBuild, [string]$BuildDir = "build\rel", [switch]$NoLegacy)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -23,7 +25,7 @@ $dotnet = if (Get-Command dotnet -ErrorAction SilentlyContinue) { "dotnet" } els
 
 if (-not $NoGameBuild) {
     if (Get-Process fm3 -ErrorAction SilentlyContinue) { throw "Close the game first: the build replaces fm3.exe." }
-    cmd /c "tools\vcenv.cmd ninja -C build/rel fm3"
+    cmd /c "tools\vcenv.cmd ninja -C $BuildDir fm3"
     if ($LASTEXITCODE) { throw "Game build failed." }
 }
 
@@ -33,11 +35,11 @@ New-Item -ItemType Directory -Force "$stage\launcher", "$stage\licenses" | Out-N
 
 # The game: fm3.exe, its DLLs (FFmpeg, FidelityFX, shader compilers, OpenXR loader) and its symbols (crash logs name
 # functions with them).
-$rel = Join-Path $root "build\rel"
+$rel = Join-Path $root $BuildDir
 Copy-Item "$rel\fm3.exe", "$rel\fm3.pdb" $stage
 Get-ChildItem $rel -Filter *.dll | Copy-Item -Destination $stage
 # The launcher's "Legacy DX12 renderer" (branch LegacyDX12, built into build\legacy): shipped when it is built.
-if (Test-Path build\legacy\fm3.exe) {
+if (-not $NoLegacy -and (Test-Path build\legacy\fm3.exe)) {
     New-Item -ItemType Directory -Force "$stage\legacy-dx12" | Out-Null
     Copy-Item build\legacy\fm3.exe "$stage\legacy-dx12"
     Get-ChildItem build\legacy -Filter *.dll | Copy-Item -Destination "$stage\legacy-dx12"
