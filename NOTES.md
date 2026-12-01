@@ -2,6 +2,44 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-01: GitHub #4 (21:9 culling, HUD at the edges) and #5 / #6 (999,999,999 CR, 9,999 stats, crash) fixed
+- **Test boots (user request):** every `FM3_MINIMIZED=1` boot is now background-only: the window is made with
+  `WS_EX_NOACTIVATE`, never activated, bottom of the stack, then minimized (ReGPU `REGPU_WINDOW_BACKGROUND`; checked:
+  0 of 232 foreground samples during a boot), and `FM3_VIRTUAL_PAD_ONLY` (on with `FM3_MINIMIZED`) reads only the debug
+  server's virtual pad and scripted routes: no keyboard, mouse (no cursor re-centring), XInput / native pads, wheel
+  (the wheel system isn't started: no force feedback) or rumble. Test boots also run at `FM3_MAX_FPS=60` (user).
+- **#4, 21:9 objects vanishing at the edges = culling:** FM3 takes each view's aspect from `sub_8221FD20` (viewport
+  w/h, 16/9), called in `sub_821E9B50` at `0x821E9BF4` / `0x821E9E0C`. `src/hooks/camera_aspect.cpp` answers the wide
+  aspect there (`regpu::WideGameAspect`, so `REGPU_WIDE_FOV` still applies) and tells ReGPU (`SetGameWidescreen`):
+  the game projects and culls for the whole screen. Frozen grid 2560x1080 21:9: 2,663 -> 2,767 draws, the differences
+  all in the outer tenths (left pit garage, right-side scenery). `FM3_NO_CAMERA_ASPECT=1` (live) = as before. Only a
+  16:9 answer is widened (mirror etc. keep theirs); not with triple screen or VR. `FM3_ASPECT=<w:h>` test override.
+- **HUD at the screen edges** (launcher Graphics, `hud_edges=1` / `FM3_HUD_EDGES=1`, opt-in): `REGPU_HUD_EDGES=1` puts
+  the code in the shaders (HLSL and the direct SPIR-V translator) only when on, so nobody else's caches change;
+  `regpu::SetHudEdges` per frame (races only): flat vertices with |x| > 0.45 of the 16:9 area move out by the extra
+  width. Checked on the 21:9 grid: place / laps panels in the top corners, rev counter and speed bottom right; the
+  minimap's player arrow stays (not flat geometry) and the PLACE / LAPS labels sit partly over the scenery.
+- New ReGPU patch `regpu-ultrawide-camera-hud` (setup.ps1). **This checkout lacked `regpu-wide-msaa-view`** (setup not
+  rerun because of the Godot session's uncommitted ReGPU work): the 21:9 yellow band was back in local builds; now
+  applied to the working tree (the 0.44 release had it).
+- **#5 / #6 root cause: the CRT memset stored past its end.** Its byte tail (`stb; bdzlr; stb; bdzlr; stb; blr`) had
+  been split into functions of their own at `82530430` / `82530438` (the only two "falls through into" splits in
+  ReXenon's output); with `ctr_as_local` each started with CTR = 0, so memset wrote one or two bytes too many. In
+  SQLite's page cache, while the DLC install flags were set (`UPDATE ... IsInstalled=1, IsPurchased=1` from the Disc 2
+  patches; not without the DLC folder), that zeroed the first byte of the next cell: track 123's row decoded as
+  Length INT_MAX / WinningsScalar FLT_MAX -> inf -> the 999,999,999 rewards; `Data_Car` rows the same way: the 9,999
+  stats and #5's crash building a reward car (null virtual call in the car physics setup `sub_827C5FD8`). Found with
+  a hardware data breakpoint that follows the page from the in-memory database file into the page cache
+  (`src/debug_watch_byte.cpp`: `FM3_WATCH_BYTE`, `FM3_WATCH_FOLLOW`, `FM3_WATCH_AFTER`, `FM3_WATCH_MAX`).
+  **Fix:** `config/fm3.toml` gives `sub_825303A0` its whole size (0xA0); recompiled (`tools/recomp.ps1`), 0 splits left.
+  Checked with #6's profile: track 123 intact, Amalfi Class R3 Series 27,900 CR. The game database is rebuilt every
+  boot, so rewards are right on old saves; values the bug already wrote into a player's own save may stay.
+- Not the cause (ruled out on the way): the save, ReXenon vs XenonRecomp (both share `ctr_as_local`), FP estimates, the
+  file read, the game's memcpy. `out/ppc` (XenonRecomp, not the default) still has 37 such splits: rerun its recompile
+  before using `FM3_RECOMPILER=xenonrecomp`. LegacyDX12 / experimental need the same config line when rebuilt.
+- Reporters' files (checked first: only save files and plain logs) are in the scratchpad; #6's profile copy is
+  `out/user/profiles/Issue6` (test profile).
+
 ### ▶ 2026-11-29 (second PC, fresh clone `C:\claude code projects\FM3`): deck merged locally, button icon sets, "your PC"
 - **Not committed, not pushed** (the user's choice so far): local `main` = `origin/main` + the `deck` merge (`b3b99f3`)
   with the changes below in the working tree.

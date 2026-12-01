@@ -19,6 +19,8 @@
 #include "loader.h"
 #include "log.h"
 
+void WatchByteArmThisThread(); // debug_watch_byte.cpp (FM3_WATCH_BYTE)
+
 namespace
 {
 uint32_t g_tlsTemplate = 0;
@@ -87,6 +89,7 @@ DWORD WINAPI HostThreadMain(void* param)
     ThreadObject* object = self.get();
     std::shared_ptr<GuestThread> thread = object->thread;
     t_thread = thread.get();
+    ::WatchByteArmThisThread(); // debug_watch_byte.cpp (FM3_WATCH_BYTE)
 
     {
         std::unique_lock lock(thread->suspendMutex);

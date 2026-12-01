@@ -74,6 +74,13 @@ functions = [
     # recompiled it up to 824B9BC0 anyway; ReXenon ends it at 824B9938 and refuses the cases outside (session 41).
     { address = 0x824B9698, size = 0x528 },
 
+    # The CRT memset (2026-12-01, GitHub #5/#6): its byte tail (stb; bdzlr; stb; bdzlr; ...) was split into functions
+    # of their own at 82530430 and 82530438 (the only two "falls through into" splits in the image). With ctr_as_local
+    # each split started with CTR = 0, so the count was lost and memset stored one or two bytes past the end. In
+    # SQLite's page cache that zeroed the first byte of the next cell (Amalfi track 123's row: 999,999,999 CR rewards;
+    # Data_Car rows: stats at 9,999, a crash building a reward car). One function, so CTR stays in one local.
+    { address = 0x825303A0, size = 0xA0 },
+
     # BEGIN fm3_fptrs.py pointer-only functions
     # END fm3_fptrs.py pointer-only functions
 ]
