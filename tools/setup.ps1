@@ -120,7 +120,8 @@ $regpuPatches = @(
     'regpu-frame-feed',              # REGPU_FRAME_FEED + regpu::SetFrameFeedTag (src/hooks/stage_b.cpp)
     'regpu-fetch-watch',             # regpu::SetFetchWatch / TakeFetchWatch / SetFetchWatchAux (src/hooks/live_camera.cpp)
     'regpu-frame-feed-pause',        # regpu::SetFrameFeedPaused: the frame feed held while nobody reads it (src/input/mouse.cpp)
-    'regpu-wide-msaa-view'           # a half-width 4x view of the main picture is the wide pass too (21:9 yellow band)
+    'regpu-wide-msaa-view',          # a half-width 4x view of the main picture is the wide pass too (21:9 yellow band)
+    'regpu-ultrawide-camera-hud'     # regpu::WideGameAspect + SetHudEdges (src/hooks/camera_aspect.cpp), REGPU_WINDOW_BACKGROUND
 )
 
 function Invoke-Git { & git @args; if ($LASTEXITCODE -ne 0) { throw "git $args failed ($LASTEXITCODE)" } }

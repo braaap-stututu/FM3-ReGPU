@@ -53,6 +53,7 @@
 uint32_t FrontEndScenario();     // src/hooks/frontend_rate.cpp: 0 front end (and photo mode), 1 race
 uint32_t DataOutPhysicsObject(); // src/hooks/data_out.cpp: the player's car-physics object (0: none seen)
 bool StageBEnabled();            // src/hooks/stage_b.cpp: its viewer reads the frame feed all the time
+bool VirtualPadOnlyInput();      // src/kernel/imports_xam.cpp: FM3_VIRTUAL_PAD_ONLY (automated boots)
 
 namespace mouse
 {
@@ -68,6 +69,8 @@ int64_t NowMs()
 bool Enabled()
 {
     static const bool on = [] {
+        if (VirtualPadOnlyInput())
+            return false; // automated boots: never the player's mouse (no pointer, no cursor re-centring)
         std::string v = GetSettings().Extra("mouse");
         if (const char* e = getenv("FM3_MOUSE"))
             v = e;

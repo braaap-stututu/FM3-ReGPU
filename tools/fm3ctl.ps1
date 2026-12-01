@@ -25,7 +25,9 @@ function Start-Fm3Dev([switch]$Fresh, [hashtable]$Env = @{}) {
   $env:FM3_USER_DIR = $Fm3DevUser
   $env:REGPU_DEBUG = "1"
   foreach ($k in $Env.Keys) { Set-Item "env:$k" $Env[$k] }
-  $script:Fm3DevProc = Start-Process -FilePath $Fm3DevExe -ArgumentList "`"$Fm3DevGame`"" -WorkingDirectory $Fm3DevRun -PassThru
+  # (FM3_MINIMIZED=1, automated runs: no console of its own, which would open in Windows Terminal and take the focus)
+  $quiet = @{}; if ($env:FM3_MINIMIZED -and $env:FM3_MINIMIZED -ne '0') { $quiet.NoNewWindow = $true }
+  $script:Fm3DevProc = Start-Process -FilePath $Fm3DevExe -ArgumentList "`"$Fm3DevGame`"" -WorkingDirectory $Fm3DevRun -PassThru @quiet
   foreach ($k in $Env.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
   # Wait for the debug server.
   for ($i = 0; $i -lt 100; $i++) {

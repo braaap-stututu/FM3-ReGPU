@@ -141,6 +141,9 @@ void Load()
         g_settings.width = 1280 * s;
         g_settings.height = 720 * s;
     }
+    if (const char* v = getenv("FM3_ASPECT")) // "21:9", "32:9", or "auto" (the resolution's own)
+        if (sscanf(v, "%u:%u", &g_settings.aspectW, &g_settings.aspectH) != 2)
+            g_settings.aspectW = g_settings.aspectH = 0;
     if (const char* v = getenv("FM3_MAX_FPS"))
         g_settings.maxFps = uint32_t(atoi(v));
     if (const char* v = getenv("FM3_VSYNC"))

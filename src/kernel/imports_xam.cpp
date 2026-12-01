@@ -466,9 +466,32 @@ bool InputInBackground()
     return on;
 }
 
+// FM3_VIRTUAL_PAD_ONLY=1 (2026-12-01, user request: automated boots must not react to the player's keyboard, mouse,
+// pads or wheel): player 1 gets only the debug server's virtual pad and the scripted routes (grid test, FM3_TOUR,
+// FM3_INPUT_SCRIPT); no XInput / native pad / wheel is read (the wheel system isn't even started, so no force
+// feedback either), no rumble, no keyboard, no mouse (no pointer, no cursor re-centring). On by default with
+// FM3_MINIMIZED=1 (every boot Claude starts); FM3_VIRTUAL_PAD_ONLY=0 keeps the real devices then.
+bool VirtualPadOnly()
+{
+    static const bool on = [] {
+        auto set = [](const char* name) {
+            const char* v = getenv(name);
+            return v && *v ? (strcmp(v, "0") != 0 ? 1 : 0) : -1;
+        };
+        const int explicitly = set("FM3_VIRTUAL_PAD_ONLY");
+        const bool b = explicitly >= 0 ? explicitly == 1 : set("FM3_MINIMIZED") == 1;
+        if (b)
+            Log("input: virtual pad only (FM3_VIRTUAL_PAD_ONLY): keyboard, mouse, pads and wheels are not read");
+        return b;
+    }();
+    return on;
+}
+
 // Keyboard input only counts while one of this process's windows is in front (unless FM3_INPUT_BACKGROUND).
 bool GameWindowHasFocus()
 {
+    if (VirtualPadOnly())
+        return false;
     if (InputInBackground())
         return true;
     DWORD pid = 0;
@@ -482,6 +505,8 @@ wheel::System& WheelInput()
     static wheel::System& sys = [] () -> wheel::System& {
         wheel::SetLog([](const char* line) { Log("%s", line); });
         wheel::System& s = wheel::System::Get();
+        if (VirtualPadOnly())
+            return s; // never started: no wheels, no force feedback
         s.Start(wheel::Config::From([](const char* key) { return GetSettings().Extra(key); }));
         s.SetFocusCheck(!InputInBackground());
         return s;
@@ -591,7 +616,7 @@ bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
         s.rx = p.rx;
         s.ry = p.ry;
     }
-    else if (const int pad = isWheel ? -1 : XInputIndex(user); pad >= 0)
+    else if (const int pad = isWheel || VirtualPadOnly() ? -1 : XInputIndex(user); pad >= 0)
     {
         const bool xinput = XInputGetState(DWORD(pad), &x) == ERROR_SUCCESS;
         NoteXInput(pad, xinput);
@@ -621,10 +646,10 @@ bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
     if (user == 0)
     {
         connected = true;
-        AddKeyboard(s, isWheel);
+        AddKeyboard(s, isWheel); // (nothing with FM3_VIRTUAL_PAD_ONLY: GameWindowHasFocus is false then)
         // The mouse (src/input/mouse.cpp): a pointer in the menus, the camera (the right stick) while driving. Not on a
         // wheel's right stick, which carries its shifter.
-        if (gameRead)
+        if (gameRead && !VirtualPadOnly())
         {
             int16_t rx = s.rx, ry = s.ry;
             mouse::Apply(s.buttons, rx, ry);
@@ -873,6 +898,7 @@ bool ReadPad(uint32_t user, PadState& s, bool gameRead = true)
 
 // The racing wheels for the force feedback calls (src/kernel/imports_ff.cpp).
 wheel::System& GameWheels() { return WheelInput(); }
+bool VirtualPadOnlyInput() { return VirtualPadOnly(); } // (src/input/mouse.cpp)
 
 // XINPUT_CAPABILITIES for a user: type, subtype, flags (BE16), the gamepad's ranges (XINPUT_GAMEPAD at
 // +4), the motors (+16). XamInputGetCapabilities and XamInputGetCapabilitiesEx.
@@ -972,7 +998,7 @@ GUEST_EXPORT(XamInputSetState)
     }
     // A racing wheel's rumble isn't played (no force feedback yet); a pad's goes to its XInput pad, or to the native
     // pad that is this player when there is none (src/input/pads).
-    if (const int pad = XInputIndex(user); ctx.r5.u32 && pad >= 0 && int(user) >= WheelInput().Wheels())
+    if (const int pad = XInputIndex(user); ctx.r5.u32 && pad >= 0 && int(user) >= WheelInput().Wheels() && !VirtualPadOnly())
     {
         XINPUT_VIBRATION v{};
         v.wLeftMotorSpeed = __builtin_bswap16(*GuestPtr<uint16_t>(ctx.r5.u32));

@@ -201,6 +201,9 @@ PPC_FUNC(sub_822580C8)
     __imp__sub_822580C8(ctx, base);
 }
 
+void MemScanOnSwap(uint64_t frame); // hooks/common/mem_scan.cpp
+void CameraAspectFrame();           // hooks/camera_aspect.cpp
+
 namespace
 {
 std::atomic<bool> g_freezeByRoute{ false };
@@ -215,6 +218,8 @@ void Override(PPCContext& ctx)
     static LiveSwitch freeze("FM3_FREEZE_TIME");
     static LiveSwitch fixed("FM3_FIXED_DT");
     const uint64_t frame = g_mainFrames.fetch_add(1, std::memory_order_relaxed) + 1;
+    ::MemScanOnSwap(frame); // hooks/common/mem_scan.cpp: FM3_SCAN_FLOAT=<bits>,<main frame>, debug
+    ::CameraAspectFrame();  // hooks/camera_aspect.cpp: ultrawide off again when no view was widened lately
     // FM3_MAINLOOP_LOG=1 (live, session 47: the main thread's CPU at the 60 cap): main-loop frames per second, every 5 s.
     static LiveSwitch loopLog("FM3_MAINLOOP_LOG");
     if (loopLog)

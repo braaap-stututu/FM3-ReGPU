@@ -1,0 +1,192 @@
+diff --git a/include/regpu/regpu.h b/include/regpu/regpu.h
+index d07f1bd..2075f8a 100644
+--- a/include/regpu/regpu.h
++++ b/include/regpu/regpu.h
+@@ -250,6 +250,12 @@ void LogCrashContext();
+ // The game draws its 3D view wider than 16:9 itself (a widescreen patch): ReGPU then leaves its
+ // field of view alone instead of widening it (Hor+) at wide resolutions.
+ void SetGameWidescreen(bool on);
++// The camera aspect a host gives the game for that (width / height): 16:9 widened by the view's extent on a
++// wider-than-16:9 output (REGPU_WIDE_FOV), 16/9 otherwise.
++float WideGameAspect();
++// With REGPU_HUD_EDGES=1 at start: while on, flat (2D) geometry in the outer parts of the centred 16:9 area moves to the
++// edges of a wider screen (the HUD in the corners); off, or without that start option, it keeps the 16:9 area.
++void SetHudEdges(bool on);
+ // Call when the game has stopped drawing (the window is closing): flushes the shader and pipeline caches.
+ void SaveCaches();
+ // For a host that shuts down while ReGPU's threads still run: call this before the guest's memory and
+diff --git a/src/gpu/hlsl.cpp b/src/gpu/hlsl.cpp
+index 606be24..baf7507 100644
+--- a/src/gpu/hlsl.cpp
++++ b/src/gpu/hlsl.cpp
+@@ -1618,6 +1618,17 @@ bool LeanFetch()
+     return LeanFetchLevel() >= 1;
+ }
+ 
++// REGPU_HUD_EDGES=1 (read once): the vertex shaders can put the HUD at the edges of a wide screen (the viewport
++// transform in this file and in spirv/translate.cpp; per frame: regpu::SetHudEdges); off, the shaders are as before.
++bool HudEdgesBuilt()
++{
++    static const bool on = [] {
++        const char* v = getenv("REGPU_HUD_EDGES");
++        return v && *v && strcmp(v, "0") != 0;
++    }();
++    return on;
++}
++
+ // REGPU_LEAN_FETCH=<n>: 1 the lean 2D fetch, 2 also its plain-texture fast path (TFetch2DV2); empty or
+ // any other value: 1, "0": off. Read once, at the first translation.
+ int LeanFetchLevel()
+@@ -2086,6 +2097,14 @@ TranslatedShader TranslateShader(const Shader& shader)
+              "    zc += vdepth.x * w;\n"
+              "    r.pos = float4(ndc * w, zc, w);\n"
+              "    return r;\n}\n";
++        // REGPU_HUD_EDGES=1 (start-time; only then is this code in the shaders, so the shader caches of everyone else
++        // stay valid): with vwide.z negative (the host asked for it this frame, regpu::SetHudEdges), flat geometry in
++        // the outer parts of the 16:9 area (|x| > 0.45) moves out by the extra width, so the HUD sits at the screen
++        // edges instead of in the centred 16:9 area; the middle keeps the squeeze.
++        if (HudEdgesBuilt())
++            ReplaceOnce(h, "    if (flat && vwide.w > 0.5 && vwide.z < 1.0 && (vte.x & 0x30Fu) != 0x300u && abs(ndc.x) < 0.999) ndc.x *= vwide.z;\n",
++                "    if (flat && vwide.w > 0.5 && abs(vwide.z) < 1.0 && (vte.x & 0x30Fu) != 0x300u && abs(ndc.x) < 0.999)\n"
++                "        ndc.x = ndc.x * abs(vwide.z) + ((vwide.z < 0.0 && abs(ndc.x) > 0.45) ? sign(ndc.x) * (1.0 - abs(vwide.z)) : 0.0);\n");
+     }
+     else
+     {
+diff --git a/src/gpu/hlsl.h b/src/gpu/hlsl.h
+index 25d0126..e4915bb 100644
+--- a/src/gpu/hlsl.h
++++ b/src/gpu/hlsl.h
+@@ -108,6 +108,8 @@ const char* HlslPreamble();
+ bool LeanFetch();
+ // REGPU_LEAN_FETCH=2: also the plain-texture fast path (tinfo.x bit 7, set by the renderer).
+ int LeanFetchLevel();
++// REGPU_HUD_EDGES=1: the vertex shaders can move the HUD to the edges of a wide screen (vwide.z negative).
++bool HudEdgesBuilt();
+ // REGPU_LEAN_VFETCH=1: vertex fetches load only the dwords their format holds.
+ bool LeanVertexFetch();
+ // REGPU_PLAIN_MUL_PS=1: pixel shaders multiply as IEEE (vertex shaders keep D3D9's 0 x anything = 0).
+diff --git a/src/gpu/renderer.cpp b/src/gpu/renderer.cpp
+index efce912..1b377e5 100644
+--- a/src/gpu/renderer.cpp
++++ b/src/gpu/renderer.cpp
+@@ -95,6 +95,7 @@ bool DxcEnabled();
+ 
+ 
+ std::atomic<bool> g_gameWidescreen{ false }; // regpu::SetGameWidescreen
++std::atomic<bool> g_hudEdges{ false };       // regpu::SetHudEdges (REGPU_HUD_EDGES builds only)
+ 
+ namespace
+ {
+@@ -15613,6 +15614,9 @@ void DrawImpl(uint32_t initiator, uint32_t dmaBase, uint32_t dmaSize)
+         vc->vwide[1] = wide / extent;
+         LiveSwitch &noSqueeze = g_sw_REGPU_NO_HUD_SQUEEZE; // A/B: 2D stretched with the view
+         vc->vwide[2] = noSqueeze ? 1.0f : 1.0f / wide;
++        // REGPU_HUD_EDGES: negative = the HUD at the screen edges this frame (the shaders take |vwide.z| as the squeeze).
++        if (HudEdgesBuilt() && !noSqueeze && wide > 1.0f && g_hudEdges.load(std::memory_order_relaxed))
++            vc->vwide[2] = -vc->vwide[2];
+         vc->vwide[3] = 1; // set after the textures are bound (below)
+     }
+     if (!vs.info.vertexFetchLayout.empty())
+@@ -19051,6 +19055,8 @@ std::string RendererDrawStats()
+ }
+ 
+ void regpu::SetGameWidescreen(bool on) { g_gameWidescreen.store(on, std::memory_order_relaxed); }
++float regpu::WideGameAspect() { return GameAspect(); }
++void regpu::SetHudEdges(bool on) { g_hudEdges.store(on, std::memory_order_relaxed); }
+ 
+ // For the Vulkan backend (gpu/vk, renderer.h): the overlay, display gamma and compile counters it shares.
+ bool RendererOverlayPixels(const uint8_t*& rgba, uint32_t& width, uint32_t& height, uint32_t& visibleHeight, uint64_t& version)
+diff --git a/src/gpu/spirv/translate.cpp b/src/gpu/spirv/translate.cpp
+index 25a0918..0c2a383 100644
+--- a/src/gpu/spirv/translate.cpp
++++ b/src/gpu/spirv/translate.cpp
+@@ -7,6 +7,7 @@
+ #include <functional>
+ #include <cfloat>
+ 
++#include "gpu/hlsl.h"
+ #include "gpu/spirv/builder.h"
+ 
+ namespace
+@@ -1841,9 +1842,24 @@ struct Translator
+         const uint32_t sizeX = UToF(VsU(4, 2)), sizeY = UToF(VsU(4, 3));
+         uint32_t ndcX = FSub(FMulS(FDiv(px, sizeX), F(2)), F(1));
+         const uint32_t ndcY = FSub(F(1), FMulS(FDiv(py, sizeY), F(2)));
+-        const uint32_t squeeze = And(And(And(flat, FGt(VsF(12, 3), F(0.5f))), FLt(VsF(12, 2), F(1))),
+-            And(Not(halfPixel), FLt(FAbs(ndcX), F(0.999f))));
+-        ndcX = SelF(squeeze, FMulS(ndcX, VsF(12, 2)), ndcX);
++        if (!HudEdgesBuilt())
++        {
++            const uint32_t squeeze = And(And(And(flat, FGt(VsF(12, 3), F(0.5f))), FLt(VsF(12, 2), F(1))),
++                And(Not(halfPixel), FLt(FAbs(ndcX), F(0.999f))));
++            ndcX = SelF(squeeze, FMulS(ndcX, VsF(12, 2)), ndcX);
++        }
++        else
++        {
++            // REGPU_HUD_EDGES (hlsl.cpp's viewport transform): vwide.z negative = the HUD at the screen edges this
++            // frame: flat vertices with |x| > 0.45 move out by the extra width; the squeeze factor is |vwide.z|.
++            const uint32_t sq = FAbs(VsF(12, 2));
++            const uint32_t squeeze = And(And(And(flat, FGt(VsF(12, 3), F(0.5f))), FLt(sq, F(1))),
++                And(Not(halfPixel), FLt(FAbs(ndcX), F(0.999f))));
++            const uint32_t toEdge = And(FLt(VsF(12, 2), F(0)), FGt(FAbs(ndcX), F(0.45f)));
++            const uint32_t side = SelF(FLt(ndcX, F(0)), F(-1), F(1));
++            const uint32_t shift = SelF(toEdge, FMulS(side, FSub(F(1), sq)), F(0));
++            ndcX = SelF(squeeze, FAdd(FMulS(ndcX, sq), shift), ndcX);
++        }
+         uint32_t zc = FMulS(pz, w);
+         const uint32_t homogeneous = And(And(Not(noDivZ), Not(noDivXY)), Not(UBit(vteX, 29)));
+         const uint32_t zh = FAdd(FMulS(posZ, SelF(UBit(vteX, 4), VsF(6, 2), F(1))), FMulS(SelF(UBit(vteX, 5), VsF(7, 2), F(0)), w));
+diff --git a/src/render/presenter.cpp b/src/render/presenter.cpp
+index 911d37e..8d1cf6e 100644
+--- a/src/render/presenter.cpp
++++ b/src/render/presenter.cpp
+@@ -431,6 +431,22 @@ void CreateWindowAndDevice()
+     // swap chain stretches to the window.
+     const Settings& settings = GetSettings();
+     const uint32_t outW = settings.width, outH = settings.height;
++    // REGPU_WINDOW_BACKGROUND=1 (automated test runs): the window never takes the focus or the keyboard: it is made
++    // with WS_EX_NOACTIVATE, shown without activating, at the bottom of the window stack (the host may then minimize it).
++    static const bool background = [] {
++        const char* v = getenv("REGPU_WINDOW_BACKGROUND");
++        return v && *v && strcmp(v, "0") != 0;
++    }();
++    const DWORD exStyle = background ? WS_EX_NOACTIVATE : 0;
++    auto showWindow = [&](HWND w) {
++        if (!background)
++        {
++            ShowWindow(w, SW_SHOW);
++            return;
++        }
++        SetWindowPos(w, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
++        Log("presenter: window in the background (REGPU_WINDOW_BACKGROUND)");
++    };
+     if (settings.hostWindow)
+     {
+         // The host's window (Config::hostWindow): the swap chain goes straight onto it, and it
+@@ -450,19 +466,21 @@ void CreateWindowAndDevice()
+         }
+         const int sw = area.right - area.left, sh = area.bottom - area.top;
+         g_p.fullscreen = true;
+-        g_p.window = CreateWindowExW(0, L"regpu", GetSettings().windowTitle.c_str(), WS_POPUP | WS_VISIBLE, area.left, area.top, sw, sh, nullptr, nullptr,
+-            wc.hInstance, nullptr);
++        g_p.window = CreateWindowExW(exStyle, L"regpu", GetSettings().windowTitle.c_str(), WS_POPUP | (background ? 0 : WS_VISIBLE),
++            area.left, area.top, sw, sh, nullptr, nullptr, wc.hInstance, nullptr);
++        if (background)
++            showWindow(g_p.window);
+     }
+     else
+     {
+-        g_p.window = CreateWindowW(L"regpu", GetSettings().windowTitle.c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+-            CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, wc.hInstance, nullptr);
++        g_p.window = CreateWindowExW(exStyle, L"regpu", GetSettings().windowTitle.c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
++            CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, wc.hInstance, nullptr);
+         // (Sized from the work area's corner; triple screen: from the monitor row's left edge, so a three-screen-wide window
+         // starts on the left monitor.)
+         const LONG left = SpanMonitors() ? MonitorRow().left : 0;
+         SetWindowPos(g_p.window, nullptr, left, 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+         SizeWindow(g_p.window, outW, outH);
+-        ShowWindow(g_p.window, SW_SHOW);
++        showWindow(g_p.window);
+     }
+     // The swap chain goes on the window itself, except fullscreen at an aspect ratio other than the display's:
+     // there the picture is a child window between black bars (LayoutSurface). A child covering the whole window

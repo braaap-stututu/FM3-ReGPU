@@ -22,4 +22,8 @@ if not exist "%ROOT%build\%FM3_BUILD%\fm3.exe" (
 )
 if not exist "%ROOT%out\run" mkdir "%ROOT%out\run"
 cd /d "%ROOT%out\run"
-start "" "%ROOT%build\%FM3_BUILD%\fm3.exe" "%FM3_GAME_DIR%"
+rem FM3_MINIMIZED=1 (automated tests): fm3.exe (a console program) shares this console (start /b) instead of opening
+rem its own: a new console goes to Windows Terminal, which opens on the user's desktop and takes the focus.
+set "FM3_START_B="
+if defined FM3_MINIMIZED if not "%FM3_MINIMIZED%"=="0" set "FM3_START_B=/b"
+start "" %FM3_START_B% "%ROOT%build\%FM3_BUILD%\fm3.exe" "%FM3_GAME_DIR%"

@@ -661,6 +661,18 @@ void GpuStart()
     }
 
     Log("gpu: ReGPU at %ux%u, msaa %u, vblank %s Hz", config.width, config.height, config.msaa, getenv("REGPU_VBLANK_HZ"));
+    // Automated boots (FM3_MINIMIZED): the window is made without ever taking the focus (ReGPU's
+    // REGPU_WINDOW_BACKGROUND: no activation, bottom of the window stack), then minimized below.
+    if (const char* m = getenv("FM3_MINIMIZED"); m && *m && strcmp(m, "0"))
+        DefaultEnv("REGPU_WINDOW_BACKGROUND", "1");
+    // hud_edges=1 (launcher Graphics "HUD at the screen edges", FM3_HUD_EDGES=1; GitHub #4): on a screen wider than 16:9
+    // the race HUD goes to the corners instead of the centred 16:9 area (hooks/camera_aspect.cpp turns it on per frame).
+    {
+        const char* e = getenv("FM3_HUD_EDGES");
+        const std::string v = e ? std::string(e) : GetSettings().Extra("hud_edges");
+        if (!v.empty() && v != "0")
+            DefaultEnv("REGPU_HUD_EDGES", "1");
+    }
     regpu::Start();
     StartGpuMemoryLog();
 
