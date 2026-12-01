@@ -965,6 +965,8 @@ GUEST_EXPORT(XamInputGetState)
         Return(ctx, X_ERROR_DEVICE_NOT_CONNECTED);
         return;
     }
+    if (ctx.r3.u32 == 0)
+        mouse::Jump(ctx); // (keeps r3-r5: it saves and restores them)
     // FM3_LOOK_BACK_AT=<seconds>: from then on the right stick is held down (the chase camera
     // looks back at the car's front), over a replay too: for captures of the bonnet.
     if (static const double lookBack = getenv("FM3_LOOK_BACK_AT") ? atof(getenv("FM3_LOOK_BACK_AT")) : 0; lookBack > 0)

@@ -40,6 +40,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <unordered_map>
 #include <string>
 
 #include <windows.h>
@@ -49,6 +50,8 @@
 #include "memory.h"
 #include "regpu/regpu.h"
 #include "settings.h"
+#include "kernel/imports.h"
+#include "kernel/thread.h"
 
 uint32_t FrontEndScenario();     // src/hooks/frontend_rate.cpp: 0 front end (and photo mode), 1 race
 uint32_t DataOutPhysicsObject(); // src/hooks/data_out.cpp: the player's car-physics object (0: none seen)
@@ -104,6 +107,116 @@ std::atomic<int> g_wheelX{ 0 };         // sideways notches (right positive): a 
 std::atomic<bool> g_hideArrow{ false };
 std::atomic<int64_t> g_movedMs{ 0 };    // when the pointer last moved over the window
 
+// ---- the arrow: FM3's own look (white, a silver edge, the menus' orange), drawn from shapes at the window's DPI ----
+
+// The arrow's outline in 0..1 of the cursor's size, the tip at the top left.
+constexpr double kArrow[][2] = { { 0.05, 0.05 }, { 0.88, 0.40 }, { 0.47, 0.47 }, { 0.40, 0.88 } };
+
+double EdgeDistance(double x, double y, bool& inside)
+{
+    constexpr int n = int(std::size(kArrow));
+    double best = 1e9;
+    inside = false;
+    for (int i = 0, j = n - 1; i < n; j = i++)
+    {
+        const double ax = kArrow[j][0], ay = kArrow[j][1], bx = kArrow[i][0], by = kArrow[i][1];
+        if ((by > y) != (ay > y) && x < (ax - bx) * (y - by) / (ay - by) + bx)
+            inside = !inside;
+        const double dx = bx - ax, dy = by - ay;
+        const double t = std::clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0.0, 1.0);
+        best = std::min(best, std::hypot(x - ax - t * dx, y - ay - t * dy));
+    }
+    return best;
+}
+
+HCURSOR MakeArrow(int size)
+{
+    // 4x4 samples a texel, each coloured by where it falls: a dark rim outside (to stand out on white menus), a silver
+    // edge shaded top to bottom, an orange band inside the edge, the white face
+    std::vector<uint32_t> px(size_t(size) * size);
+    const double texel = 1.0 / size, rim = 1.3 * texel, edge = std::max(1.6 * texel, 0.045), stripe = edge + 0.05;
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            double r = 0, g = 0, b = 0, a = 0;
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++)
+                {
+                    const double u = (x + (sx + 0.5) / 4) * texel, v = (y + (sy + 0.5) / 4) * texel;
+                    bool in;
+                    const double d = EdgeDistance(u, v, in);
+                    double cr, cg, cb, ca = 1;
+                    if (!in)
+                    {
+                        if (d > rim)
+                            continue;
+                        cr = 0x14, cg = 0x15, cb = 0x18, ca = 0.85;
+                    }
+                    else if (d < edge)
+                    {
+                        const double t = std::clamp(v, 0.0, 1.0); // silver: light at the top, darker below
+                        cr = 0xE6 - t * 0x58, cg = 0xE8 - t * 0x56, cb = 0xEC - t * 0x50;
+                    }
+                    else if (d < stripe)
+                        cr = 0xF2, cg = 0x6A + v * 0x22, cb = 0x0C; // orange, a touch warmer at the bottom
+                    else
+                    {
+                        // brushed silver: bright along the arrow's spine (tip to notch), darker out to the wings,
+                        // lighter towards the tip
+                        const double along = (u + v) / 0.94, across = std::fabs(u - v) / 0.83;
+                        const double l = std::clamp(0.92 - 0.22 * along - 0.30 * across, 0.45, 1.0);
+                        cr = 0xFF * l, cg = 0xFF * (l + 0.005), cb = 0xFF * std::min(1.0, l + 0.025);
+                    }
+                    r += cr * ca, g += cg * ca, b += cb * ca, a += ca;
+                }
+            if (a <= 0)
+                continue;
+            const double alpha = a / 16; // premultiplied, as a 32-bit icon wants
+            px[size_t(y) * size + x] = uint32_t(std::lround(alpha * 255)) << 24 | uint32_t(std::lround(r / 16)) << 16 |
+                                       uint32_t(std::lround(g / 16)) << 8 | uint32_t(std::lround(b / 16));
+        }
+    BITMAPV5HEADER bi = {};
+    bi.bV5Size = sizeof(bi);
+    bi.bV5Width = size;
+    bi.bV5Height = -size;
+    bi.bV5Planes = 1;
+    bi.bV5BitCount = 32;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask = 0x00FF0000, bi.bV5GreenMask = 0x0000FF00, bi.bV5BlueMask = 0x000000FF, bi.bV5AlphaMask = 0xFF000000;
+    void* bits = nullptr;
+    const HDC dc = GetDC(nullptr);
+    const HBITMAP colour = CreateDIBSection(dc, reinterpret_cast<BITMAPINFO*>(&bi), DIB_RGB_COLORS, &bits, nullptr, 0);
+    ReleaseDC(nullptr, dc);
+    if (!colour)
+        return nullptr;
+    memcpy(bits, px.data(), px.size() * 4);
+    const HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
+    ICONINFO ii = { FALSE, DWORD(std::lround(kArrow[0][0] * size)), DWORD(std::lround(kArrow[0][1] * size)), mask, colour };
+    const HCURSOR c = HCURSOR(CreateIconIndirect(&ii));
+    DeleteObject(colour);
+    DeleteObject(mask);
+    return c;
+}
+
+// The arrow for the window's DPI (32 texels at 100%), made once a size.
+HCURSOR Arrow(HWND h)
+{
+    static HCURSOR made = nullptr;
+    static int madeSize = 0;
+    const UINT dpi = GetDpiForWindow(h);
+    const int size = std::clamp(int(std::lround(32.0 * (dpi ? dpi : 96) / 96)), 32, 128);
+    if (size != madeSize)
+    {
+        if (const HCURSOR c = MakeArrow(size))
+        {
+            if (made)
+                DestroyCursor(made);
+            made = c, madeSize = size;
+        }
+    }
+    return made;
+}
+
 LRESULT CALLBACK Proc(HWND h, UINT msg, WPARAM w, LPARAM l)
 {
     if (msg == WM_MOUSEWHEEL && (GET_KEYSTATE_WPARAM(w) & MK_SHIFT)) // Shift + wheel: sideways (up = left)
@@ -116,6 +229,14 @@ LRESULT CALLBACK Proc(HWND h, UINT msg, WPARAM w, LPARAM l)
     {
         SetCursor(nullptr);
         return TRUE;
+    }
+    else if (msg == WM_SETCURSOR && LOWORD(l) == HTCLIENT)
+    {
+        if (const HCURSOR c = Arrow(h))
+        {
+            SetCursor(c);
+            return TRUE;
+        }
     }
     return CallWindowProcW(g_oldProc, h, msg, w, l);
 }
@@ -292,6 +413,7 @@ struct Bar
 {
     bool found = false;
     double top = 0, bottom = 0; // 0-1 down the picture
+    double left = 0, right = 1; // 0-1 across: the bar's ends
     uint32_t frame = 0;         // the feed's sequence number
 };
 
@@ -363,6 +485,28 @@ bool FindBar(double u, Bar& bar)
             bar.found = true;
             bar.top = double(top) / h;
             bar.bottom = double(bottom + 1) / h;
+            // its ends: the solid row under its top edge followed out from the pointer's column, over gaps of a few texels
+            const uint8_t* row = view + 64 + size_t(top + 1) * w * 4;
+            auto red = [&](int x) {
+                const uint8_t* q = row + x * 4;
+                return abs(q[0] - 0xED) < 22 && abs(q[1] - 0x31) < 26 && abs(q[2] - 0x14) < 26;
+            };
+            int start = -1;
+            for (int d = 0; d <= half && start < 0; d++)
+                for (int x : { cx - d, cx + d })
+                    if (start < 0 && x >= 0 && x < int(w) && red(x))
+                        start = x;
+            if (start >= 0)
+            {
+                const int gap = std::max(4, int(6 * scale));
+                int l = start, r = start;
+                for (int x = start, miss = 0; x >= 0 && miss <= gap; x--)
+                    red(x) ? (l = x, miss = 0) : miss++;
+                for (int x = start, miss = 0; x < int(w) && miss <= gap; x++)
+                    red(x) ? (r = x, miss = 0) : miss++;
+                bar.left = double(l) / w;
+                bar.right = double(r + 1) / w;
+            }
         }
         cached = bar;
         cachedColumn = cx;
@@ -447,6 +591,51 @@ struct Press
     int holdMs, gapMs;
 };
 std::deque<Press> g_queue;
+// jumping: the game's menu lists (class at vtable 8202F4AC) set their highlight with sub_82421D90(list, row, 0), which
+// d-pad presses and new screens call. The list it last moved is the one on screen; a jump is that call with the row the
+// pointer is on, made on the game's thread (Jump, from XamInputGetState). The bar then goes straight there, as a
+// mouse-driven menu's highlight does. When the bar does not follow (another screen's list), d-pad presses are the fallback.
+std::atomic<uint32_t> g_list{ 0 };    // the list the game last moved
+std::atomic<int> g_jumpRows{ 0 };     // rows to move it by on the game's next pad read (0: none)
+bool g_jumped = false;                // the run being followed was a jump
+bool g_jumpFailed = false;            // the last jump left the bar where it was: d-pad presses until the pointer moves
+std::atomic<bool> g_jumpEnd{ false };   // the jump was already at the end of the list (the call kept the row)
+// Hovering: once the bar has been seen still on a list, where the list's rows are on screen is known (Cal). From then
+// on the row under the pointer is worked out from the pointer alone and set on the game's next pad read, as a PC
+// game's menu does: no waiting for the picture, no steps. (Menus and Jump both run on the game's pad-reading thread.)
+struct Cal
+{
+    uint32_t list = 0;
+    double y0 = 0, pitch = 0; // screen height of the first shown row's centre, and the rows' spacing (0..1)
+    double height = 0;        // a row's own height (the bar's): the gap between rows is no row's
+    double left = 0, right = 1;
+    // seen to hold: the bar found where they say at least 300 ms after they were measured. Until then the pointer never
+    // unlights a row nor holds the list's row (a measure taken while a screen slid in would otherwise lock it dark).
+    bool confirmed = false;
+};
+Cal g_cal;
+// Every list's places as last calibrated: going back to a screen finds its list again by them, since the game does not
+// move that list's row on the way back (so it is not the last one moved).
+std::unordered_map<uint32_t, Cal> g_cals;
+// The list was moved by the game since the screen last turned out not to be its: only such a list is calibrated, so a
+// list left behind (a screen closed) never gets the shown list's places.
+std::atomic<bool> g_trusted{ true };
+std::atomic<int64_t> g_listMovedMs{ 0 }; // the game (not the mouse) last set a list's row
+int64_t g_calMs = 0;                     // the places last measured
+int64_t g_calSeenMs = 0;    // the bar last seen on the calibrated list
+double g_calBar = -1;       // the bar's centre while waiting for it to keep still
+int64_t g_calBarMs = 0;
+std::atomic<int64_t> g_selMs{ 0 }; // a list's highlight last changed
+std::atomic<int> g_jumpTo{ -1 };   // the row to set on the game's next pad read (-1: none)
+// Unhovered: the pointer off the list's rows leaves none of them highlighted, as a PC menu does. The game keeps its
+// row (the pad and keys go on from it); only the row's look is switched off, by its own unselect call, and back on when
+// the pointer comes back to it or the pad is used. g_wantLit is Menus' wish, g_lit what the game shows.
+std::atomic<bool> g_wantLit{ true };
+std::atomic<bool> g_lit{ true };
+int g_pressRow = -1;             // the row the left button went down on (-1: none): a click is a release on that row
+int64_t g_padMs = 0;             // the pad or the keys last used
+int g_hoverRow = -1;             // the row under the pointer on the calibrated list (-1: off its rows)
+bool g_ours = false;             // a list call of the mouse's own running (Jump, SetLit)
 uint64_t g_reads = 0;      // the game's reads of the pad so far
 int64_t g_pressStart = 0;  // of the queue's first press (0: not started)
 int64_t g_pressEnd = 0;    // when it was released (0: still held)
@@ -461,6 +650,7 @@ void Queue(uint16_t button, int holdMs = 34, int gapMs = 34)
 void ClearQueue()
 {
     g_queue.clear();
+    g_jumpRows.store(0, std::memory_order_relaxed);
     g_pressStart = g_pressEnd = 0;
 }
 
@@ -579,6 +769,30 @@ void Camera(HWND h, const Pointer& p, int64_t now, int16_t& rx, int16_t& ry)
     }
 }
 
+// The row shown first, less one when the list has a title row on top ("MAIN MENU", "FREE PLAY": +305), which takes
+// the first place: so the row in place n is ListTop + n.
+int ListTop(uint32_t l)
+{
+    return int(LoadBE32(l + 316)) - (*GuestPtr<uint8_t>(l + 305) ? 1 : 0);
+}
+
+// The bar is where the list's row is, by the list's places.
+bool BarIsList(uint32_t l, const Cal& c, const Bar& bar)
+{
+    const int sel = int(LoadBE32(l + 320)), top = ListTop(l);
+    return sel >= 0 && std::fabs(c.y0 + (sel - top) * c.pitch - (bar.top + bar.bottom) / 2) < c.pitch * 0.4 &&
+           (bar.left + bar.right) / 2 > c.left && (bar.left + bar.right) / 2 < c.right; // (the ends vary a little row to row)
+}
+
+// A known list (still a menu list) whose row is where the bar is: the screen gone back to. 0: none.
+uint32_t KnownList(const Bar& bar, uint32_t except)
+{
+    for (const auto& [l, c] : g_cals)
+        if (l != except && LoadBE32(l) == 0x8202F4AC && BarIsList(l, c, bar))
+            return l;
+    return 0;
+}
+
 void Menus(const Pointer& p, int64_t now, uint16_t& buttons)
 {
     if (!p.inside)
@@ -593,7 +807,11 @@ void Menus(const Pointer& p, int64_t now, uint16_t& buttons)
         g_movedMs.store(now, std::memory_order_relaxed);
         g_bursts = 0;
         g_stuck = false;
+        g_jumpFailed = false;
     }
+    // (the buttons are the game's own moves, as the pad's are: after them the game sets its lists' rows itself)
+    if (p.right || p.middle || p.x1 || p.x2)
+        g_padMs = now;
     if (p.right)
         buttons |= XINPUT_GAMEPAD_B;
     if (p.middle)
@@ -602,8 +820,7 @@ void Menus(const Pointer& p, int64_t now, uint16_t& buttons)
         buttons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
     if (p.x2)
         buttons |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
-    for (int n = g_wheel.exchange(0, std::memory_order_relaxed); n != 0; n += n > 0 ? -1 : 1)
-        Queue(n > 0 ? XINPUT_GAMEPAD_DPAD_UP : XINPUT_GAMEPAD_DPAD_DOWN);
+    const int wheel = g_wheel.exchange(0, std::memory_order_relaxed);
     for (int n = g_wheelX.exchange(0, std::memory_order_relaxed); n != 0; n += n > 0 ? -1 : 1)
         Queue(n > 0 ? XINPUT_GAMEPAD_DPAD_RIGHT : XINPUT_GAMEPAD_DPAD_LEFT);
 
@@ -621,6 +838,143 @@ void Menus(const Pointer& p, int64_t now, uint16_t& buttons)
         rows = onBar ? 0 : int(std::lround((p.v - centre) / pitch));
     }
 
+    // Calibrating: the bar still for 100 ms and the list's row unchanged for 150 ms (the picture is a few frames
+    // behind the game), then the rows' places follow from the bar's.
+    uint32_t list = g_list.load(std::memory_order_relaxed);
+    // Is the bar where the list's places say its row is? If not, the screen is another list's (one gone back to): a
+    // known list whose row is where the bar is, else none until the game moves the shown one (the d-pad fallback does).
+    if (bar.found && list && g_cal.list == list && g_lit.load(std::memory_order_relaxed) && g_wantLit.load(std::memory_order_relaxed) &&
+        std::fabs(centre - g_calBar) <= 0.002 && now - g_calBarMs >= 100 && now - g_selMs.load(std::memory_order_relaxed) >= 150 &&
+        g_listMovedMs.load(std::memory_order_relaxed) <= g_calMs) // (a list the game moved since is measured again instead)
+    {
+        if (!BarIsList(list, g_cal, bar))
+        {
+            const uint32_t other = KnownList(bar, list);
+            if (other)
+            {
+                g_cal = g_cals[other];
+                g_list.store(other, std::memory_order_relaxed);
+                g_trusted.store(true, std::memory_order_relaxed);
+            }
+            else
+            {
+                g_cal = {};
+                g_list.store(0, std::memory_order_relaxed);
+                g_trusted.store(false, std::memory_order_relaxed);
+            }
+            if (Trace())
+                Log("mouse: the bar is not list %08X's: %s %08X", list, other ? "back to list" : "none known", other);
+            list = other;
+        }
+    }
+    // (only while the row is lit: unlit, any other red on screen could pass for the bar; and on a list already known,
+    // only a bar of the same size, so another red band never moves its rows)
+    if (bar.found && list && g_trusted.load(std::memory_order_relaxed) && g_lit.load(std::memory_order_relaxed) && g_wantLit.load(std::memory_order_relaxed) &&
+        (g_cal.list != list || std::fabs((bar.bottom - bar.top) - g_cal.height) < g_cal.height * 0.12))
+    {
+        if (std::fabs(centre - g_calBar) > 0.002)
+            g_calBar = centre, g_calBarMs = now;
+        const int sel = int(LoadBE32(list + 320)), top = ListTop(list);
+        if (now - g_calBarMs >= 100 && now - g_selMs.load(std::memory_order_relaxed) >= 150 && sel >= 0 && top >= -1 && sel >= top)
+        {
+            const double pitch = (bar.bottom - bar.top) * 34.0 / 31.0, y0 = centre - (sel - top) * pitch;
+            // (the rows' ends: the widest seen on this list, as the bar's vary a little row to row)
+            const bool same = g_cal.list == list && std::fabs(g_cal.y0 - y0) <= 0.004 && std::fabs(g_cal.pitch - pitch) <= 0.004;
+            const double left = same ? std::min(g_cal.left, bar.left) : bar.left, right = same ? std::max(g_cal.right, bar.right) : bar.right;
+            // (a list's places moved: only when the new ones hold for 400 ms, so one look at a bar still sliding or
+            // fading between rows never shifts them a row)
+            static double pendingY0 = -1;
+            static int64_t pendingMs = 0;
+            bool moved = g_cal.list != list;
+            if (!same && !moved)
+            {
+                if (std::fabs(pendingY0 - y0) > 0.004)
+                    pendingY0 = y0, pendingMs = now;
+                moved = now - pendingMs >= 400;
+            }
+            if (moved || (same && (left < g_cal.left - 0.002 || right > g_cal.right + 0.002)))
+            {
+                const bool wasConfirmed = same && g_cal.confirmed; // (only the ends widened: still confirmed)
+                g_cal = { list, y0, pitch, bar.bottom - bar.top, left, right, wasConfirmed };
+                g_cals[list] = g_cal;
+                g_calMs = now;
+                if (Trace())
+                    Log("mouse: list %08X: rows from %.3f, %.3f apart, across %.3f-%.3f", list, y0, pitch, bar.left, bar.right);
+            }
+        }
+        if (g_cal.list == list)
+            g_calSeenMs = now;
+    }
+    // (the list keeps its places while it is the one the game moves last; a new screen's list calibrates afresh)
+    // (and while the list is the one on screen: its bar seen where its places say in the last 3 s, or its row unlit by
+    // the pointer; a screen without it, a carousel say, leaves the pointer to the rest below)
+    if (list && g_cal.list == list && bar.found && BarIsList(list, g_cal, bar))
+    {
+        g_calSeenMs = now;
+        if (!g_cal.confirmed && now - g_calMs >= 300)
+        {
+            g_cal.confirmed = g_cals[list].confirmed = true;
+            if (Trace())
+                Log("mouse: list %08X: places confirmed", list);
+        }
+    }
+    if (list && g_cal.list == list && g_cal.pitch > 0 && LoadBE32(list) == 0x8202F4AC &&
+        (now - g_calSeenMs < 3000 || !g_lit.load(std::memory_order_relaxed)))
+    {
+        // the row under the pointer, among the ones shown (hovering never scrolls the list): inside a row's own band
+        // and between the bar's ends, so the gaps between rows and the space beside the list are no row
+        const int top = ListTop(list), shown = int(LoadBE32(list + 312)), sel = int(LoadBE32(list + 320));
+        const int count = int(LoadBE32(list + 288) - LoadBE32(list + 284)) / 4;
+        const int slot = int(std::floor((p.v - g_cal.y0) / g_cal.pitch + 0.5));
+        const double off = p.v - (g_cal.y0 + slot * g_cal.pitch);
+        const bool over = top + slot >= 0 && slot >= 0 && (shown <= 0 || slot < shown + 1) && top + slot < count && std::fabs(off) <= g_cal.height / 2 &&
+                          p.u >= g_cal.left && p.u < g_cal.right;
+        g_hoverRow = over ? top + slot : -1;
+        if (g_pointerMovedMs == now)
+        {
+            if (over && top + slot != sel)
+                g_jumpTo.store(top + slot, std::memory_order_relaxed);
+            g_wantLit.store(over || !g_cal.confirmed, std::memory_order_relaxed);
+        }
+        // the wheel: a row a notch, straight there (the list scrolls when the row is off its end), lit
+        if (wheel && count > 0 && sel >= 0)
+        {
+            g_jumpTo.store(std::clamp(sel - wheel, 0, count - 1), std::memory_order_relaxed);
+            g_wantLit.store(true, std::memory_order_relaxed);
+        }
+        // a click as a PC button's: down on a row, up on the same row (moving off before letting go cancels it)
+        const bool pressed = p.left && !g_leftWasDown, released = !p.left && g_leftWasDown;
+        g_leftWasDown = p.left;
+        g_plainClick = false, g_clickWaiting = false;
+        if (pressed)
+            g_pressRow = over ? top + slot : -1;
+        else if (released)
+        {
+            if (over && top + slot == g_pressRow)
+            {
+                if (top + slot != sel)
+                    g_jumpTo.store(top + slot, std::memory_order_relaxed);
+                Queue(XINPUT_GAMEPAD_A, 50, 40);
+                g_padMs = now + 150; // (until the A is let go)
+                if (Trace())
+                    Log("mouse: click on row %d", top + slot);
+            }
+            g_pressRow = -1;
+        }
+        g_following = false;
+        return;
+    }
+
+    // The wheel: up and down a list; on a screen of side-by-side choices (no list bar: the manufacturer and car
+    // carousels, the tiles), left and right, as those screens' d-pad goes (up = left).
+    {
+        Bar seen;
+        Frame f;
+        const bool sideways = wheel && (!FindBar(p.u, seen) || !seen.found) && FindFrame(f);
+        for (int n = wheel; n != 0; n += n > 0 ? -1 : 1)
+            Queue(sideways ? (n > 0 ? XINPUT_GAMEPAD_DPAD_LEFT : XINPUT_GAMEPAD_DPAD_RIGHT)
+                           : (n > 0 ? XINPUT_GAMEPAD_DPAD_UP : XINPUT_GAMEPAD_DPAD_DOWN));
+    }
     const bool pressed = p.left && !g_leftWasDown;
     g_leftWasDown = p.left;
     if (pressed)
@@ -659,7 +1013,7 @@ void Menus(const Pointer& p, int64_t now, uint16_t& buttons)
     // bar in the same place for 70 ms of new pictures, half a second at most) before it is looked at again.
     if (g_following)
     {
-        if (!g_queue.empty())
+        if (!g_queue.empty() || g_jumpRows.load(std::memory_order_relaxed) != 0)
             return;
         if (!g_runDoneMs)
             g_runDoneMs = now;
@@ -668,8 +1022,24 @@ void Menus(const Pointer& p, int64_t now, uint16_t& buttons)
         const bool settled = now - g_runDoneMs >= 70 && now - g_barSeenMs >= 70;
         if (!settled && now - g_runDoneMs < 500)
             return;
+        // (a jumped bar is drawn in its new place a few frames later: give it 350 ms to leave)
+        if (g_jumped && std::fabs(centre - g_barBefore) < 0.004 && now - g_runDoneMs < 350)
+            return;
         g_following = false;
-        if (std::fabs(centre - g_barBefore) < 0.004 || (rows != 0 && abs(rows) >= abs(g_askedRows)))
+        if (g_jumped && g_jumpEnd.load(std::memory_order_relaxed))
+        {
+            g_stuck = true; // pointed past the end of the list: nothing to move to
+            return;
+        }
+        if (g_jumped && std::fabs(centre - g_barBefore) < 0.004)
+        {
+            // the list jumped was not the one on screen: d-pad presses instead (a press also tells Jump the right list)
+            g_jumpFailed = true;
+            g_list.store(0, std::memory_order_relaxed);
+            if (Trace())
+                Log("mouse: the jump did not move the highlight: d-pad presses instead");
+        }
+        else if (std::fabs(centre - g_barBefore) < 0.004 || (rows != 0 && abs(rows) >= abs(g_askedRows)))
         {
             g_stuck = true; // the end of the list, a list that wraps round, or not a list at all
             if (Trace())
@@ -691,11 +1061,23 @@ void Menus(const Pointer& p, int64_t now, uint16_t& buttons)
         return;
     }
     // (the pointer has to rest a moment: sweeping across a list should not drag the bar along)
-    if (!g_clickWaiting && now - g_pointerMovedMs < 40)
+    // (not for a jump: one call, nothing dragged along)
+    if (!g_clickWaiting && now - g_pointerMovedMs < 40 && (g_jumpFailed || !g_list.load(std::memory_order_relaxed)))
         return;
     if (g_bursts >= 4)
     {
         g_stuck = true;
+        return;
+    }
+    // (a screen gone back to whose list is known: its places, no presses)
+    if (const uint32_t known = KnownList(bar, 0); known)
+    {
+        g_cal = g_cals[known];
+        g_list.store(known, std::memory_order_relaxed);
+        g_trusted.store(true, std::memory_order_relaxed);
+        g_jumpFailed = false;
+        if (Trace())
+            Log("mouse: the bar is list %08X's (known): its places", known);
         return;
     }
     g_bursts++;
@@ -704,6 +1086,14 @@ void Menus(const Pointer& p, int64_t now, uint16_t& buttons)
     g_barBefore = g_barSeen = centre;
     g_barSeenMs = now;
     g_runDoneMs = 0;
+    g_jumped = !g_jumpFailed && g_list.load(std::memory_order_relaxed) != 0;
+    if (g_jumped)
+    {
+        g_jumpRows.store(rows, std::memory_order_relaxed);
+        if (Trace())
+            Log("mouse: pointer %d row%s %s the highlight: jump", abs(rows), abs(rows) == 1 ? "" : "s", rows > 0 ? "below" : "above");
+        return;
+    }
     for (int i = 0; i < std::min(abs(rows), 12); i++)
         Queue(rows > 0 ? XINPUT_GAMEPAD_DPAD_DOWN : XINPUT_GAMEPAD_DPAD_UP);
     if (Trace())
@@ -768,10 +1158,165 @@ void Apply(uint16_t& buttons, int16_t& rx, int16_t& ry)
         Camera(h, p, now, rx, ry);
     }
     else
+    {
+        // the pad or the keys: their row lit again (the pointer's hover gives way to them)
+        if (buttons || abs(rx) > 8000 || abs(ry) > 8000)
+        {
+            g_padMs = now;
+            g_wantLit.store(true, std::memory_order_relaxed);
+        }
         Menus(p, now, buttons);
+    }
     buttons |= QueuedButtons(now);
     Feed(!driving && (now - g_pointerMovedMs < 3000 || g_clickWaiting || g_following));
-    // The arrow: hidden while driving, and in the menus once the mouse has rested 4 s (a pad player's screen stays clean).
-    g_hideArrow.store(driving || now - g_movedMs.load(std::memory_order_relaxed) > 4000, std::memory_order_relaxed);
+    // The arrow: hidden while driving, and once the pad or the keys are used after it, until the mouse moves again.
+    g_hideArrow.store(driving || g_padMs > g_movedMs.load(std::memory_order_relaxed), std::memory_order_relaxed);
 }
+}
+
+namespace
+{
+// A guest address that can be read (the game's heap and image).
+bool Mapped(uint32_t a) { return a >= 0x40000000u && a < 0xA0000000u && (a & 3) == 0; }
+
+// The list is still a live menu list, and every row it would redraw has its select / unselect calls (vtable +88, +92):
+// a list being torn down (its screen closing) keeps its address for a moment with rows already gone.
+bool ListAlive(uint32_t list)
+{
+    if (!Mapped(list) || LoadBE32(list) != 0x8202F4AC)
+        return false;
+    const uint32_t first = LoadBE32(list + 284), last = LoadBE32(list + 288);
+    if (last < first || last - first > 4 * 512 || !Mapped(first))
+        return false;
+    for (uint32_t a = first; a < last; a += 4)
+    {
+        const uint32_t item = LoadBE32(a);
+        if (!Mapped(item))
+            return false;
+        const uint32_t vt = LoadBE32(item);
+        if (!Mapped(vt) || !LoadBE32(vt + 88) || !LoadBE32(vt + 92))
+            return false;
+    }
+    const uint32_t cb = LoadBE32(list + 60);
+    return Mapped(cb) && LoadBE32(cb + 40) != 0;
+}
+} // namespace
+
+namespace
+{
+// The highlighted row's look on (its select call, vtable +88) or off (unselect, +92), at once (argument 1, as the list
+// itself does when it redraws every row). Its row stays the list's.
+void SetLit(PPCContext& ctx, uint32_t list, bool lit)
+{
+    mouse::g_lit.store(lit, std::memory_order_relaxed);
+    const int sel = int(LoadBE32(list + 320)), top = int(LoadBE32(list + 316));
+    const int index = sel - top + (*GuestPtr<uint8_t>(list + 305) ? 1 : 0);
+    const uint32_t first = LoadBE32(list + 284), count = (LoadBE32(list + 288) - first) / 4;
+    if (sel < 0 || index < 0 || uint32_t(index) >= count)
+        return;
+    const uint32_t item = LoadBE32(first + 4 * index);
+    // Off: the row's own unselect. On: the list redrawn on its row (every row at once), as the list itself lights a
+    // row. (Unselecting makes the list fall back to its previous row: the row and the previous are put back after.)
+    const uint32_t prev = LoadBE32(list + 324);
+    const uint64_t r3 = ctx.r3.u64, r4 = ctx.r4.u64, r5 = ctx.r5.u64;
+    mouse::g_ours = true;
+    if (lit)
+    {
+        *GuestPtr<uint8_t>(list + 345) = 1;
+        ctx.r3.u64 = list;
+        ctx.r4.u64 = uint32_t(sel);
+        ctx.r5.u64 = 0;
+        GuestCall(ctx, 0x82421D90);
+    }
+    else
+    {
+        ctx.r3.u64 = item;
+        ctx.r4.u64 = 1;
+        GuestCall(ctx, LoadBE32(LoadBE32(item) + 92));
+    }
+    mouse::g_ours = false;
+    ctx.r3.u64 = r3, ctx.r4.u64 = r4, ctx.r5.u64 = r5;
+    StoreBE32(list + 320, uint32_t(sel));
+    StoreBE32(list + 324, prev);
+    mouse::g_lit.store(lit, std::memory_order_relaxed);
+    if (mouse::Trace())
+        Log("mouse: row %d %s", sel, lit ? "lit" : "unlit (the pointer is off the rows)");
+}
+} // namespace
+
+void mouse::Jump(PPCContext& ctx)
+{
+    const int to = g_jumpTo.exchange(-1, std::memory_order_relaxed);
+    int rows = g_jumpRows.exchange(0, std::memory_order_relaxed);
+    const uint32_t list = g_list.load(std::memory_order_relaxed);
+    const bool want = g_wantLit.load(std::memory_order_relaxed);
+    if (!list || (!rows && to < 0 && want == g_lit.load(std::memory_order_relaxed)))
+        return;
+    if (!ListAlive(list))
+    {
+        g_list.store(0, std::memory_order_relaxed);
+        return;
+    }
+    if (!rows && to < 0)
+    {
+        SetLit(ctx, list, want);
+        return;
+    }
+    const int from = int(LoadBE32(list + 320)); // its highlighted row (+324: the one before)
+    if (from < 0)
+        return;
+    if (to >= 0)
+        rows = to - from;
+    if (!rows)
+        return;
+    // (the call clamps the row to the list's length)
+    const uint64_t r3 = ctx.r3.u64, r4 = ctx.r4.u64, r5 = ctx.r5.u64;
+    ctx.r3.u64 = list;
+    ctx.r4.u64 = uint32_t(std::max(0, from + rows));
+    ctx.r5.u64 = 0;
+    // +345: the list's "set every row at once" flag (the call clears it): rows switch with no slide, so the bar
+    // snaps to the pointer instead of animating across like a d-pad press
+    *GuestPtr<uint8_t>(list + 345) = 1;
+    g_ours = true;
+    GuestCall(ctx, 0x82421D90);
+    g_ours = false;
+    ctx.r3.u64 = r3, ctx.r4.u64 = r4, ctx.r5.u64 = r5;
+    g_jumpEnd.store(int(LoadBE32(list + 320)) == from, std::memory_order_relaxed);
+    if (Trace())
+        Log("mouse: list %08X row %d -> %d", list, from, int(LoadBE32(list + 320)));
+}
+
+// A menu list's highlight set (list, row, 0): d-pad presses, new screens and Jump. The list moved last is the one shown.
+PPC_FUNC_IMPL(__imp__sub_82421D90);
+PPC_FUNC(sub_82421D90)
+{
+    const uint32_t list = ctx.r3.u32, before = LoadBE32(list + 320);
+    // The pointer owns the row of a list whose rows it knows while the mouse is the last thing used: the game's own
+    // moves of that list's row (it puts an unhovered list back on its previous row, and lights it) are let through only
+    // to the row under the pointer. The pad and the keys, the mouse's own calls and another list (a new screen) go through.
+    if (!mouse::g_ours && list == mouse::g_list.load(std::memory_order_relaxed) && mouse::g_cal.list == list && mouse::g_cal.confirmed &&
+        mouse::g_movedMs.load(std::memory_order_relaxed) > mouse::g_padMs && mouse::NowMs() - mouse::g_padMs > 200 &&
+        int(ctx.r4.u32) != mouse::g_hoverRow)
+        return;
+    // (another list: a new screen, lit as the game draws it until the pointer has its rows' places)
+    if (mouse::g_list.exchange(list, std::memory_order_relaxed) != list)
+    {
+        mouse::g_wantLit.store(true, std::memory_order_relaxed);
+        // (a list met again: its known places, checked against the bar as any are)
+        if (const auto known = mouse::g_cals.find(list); known != mouse::g_cals.end())
+            {
+                mouse::g_cal = known->second;
+                mouse::g_cal.confirmed = false; // (seen to hold again before the pointer unlights anything)
+            }
+    }
+    mouse::g_trusted.store(true, std::memory_order_relaxed);
+    if (!mouse::g_ours)
+        mouse::g_listMovedMs.store(mouse::NowMs(), std::memory_order_relaxed);
+    const bool redraw = *GuestPtr<uint8_t>(list + 345) != 0;
+    __imp__sub_82421D90(ctx, base);
+    // (the call draws its row lit when the row changes or every row is redrawn; the same row again draws nothing)
+    if (LoadBE32(list + 320) != before || redraw)
+        mouse::g_lit.store(true, std::memory_order_relaxed);
+    if (LoadBE32(list + 320) != before)
+        mouse::g_selMs.store(mouse::NowMs(), std::memory_order_relaxed);
 }
