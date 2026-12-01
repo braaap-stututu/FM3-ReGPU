@@ -2,6 +2,18 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-01: release 0.45.0-beta (user's request: "fully portable and an update through the launcher")
+- Windows only, as 0.44: portable zip, setup exe, updater patch zip (`installer/build-installer.ps1 -NoGameBuild
+  -BuildDir build\release -NoLegacy`). Notes: `out/installer/dist/release-notes-0.45.0-beta.md`.
+- **Built from committed sources only:** `build\release` uses `FM3_REGPU_DIR=out/regpu-release`, a copy of the pinned
+  ReGPU commit plus setup.ps1's six patches (the submodule's working tree holds the Godot session's uncommitted work,
+  which `build\rel` compiles in). Deck PGO profile for both targets, as 0.44. SDL3 fetched with `tools/get-sdl3.ps1`
+  (user allowed the download) so native PlayStation / Nintendo pads stay in. No Legacy DX12 (`build\legacy` is the old
+  21 Nov build, without the memset fix).
+- Checked before publishing: the release exe on the 21:9 frozen grid (no band, edges drawn, 2,760 draws, all
+  pipelines from the seed); package contents (no user or game files; portable.txt only in the portable zip).
+  Not tested: an actual update from 0.44 through the launcher.
+
 ### ▶ 2026-12-01: GitHub #4 (21:9 culling, HUD at the edges) and #5 / #6 (999,999,999 CR, 9,999 stats, crash) fixed
 - **Test boots (user request):** every `FM3_MINIMIZED=1` boot is now background-only: the window is made with
   `WS_EX_NOACTIVATE`, never activated, bottom of the stack, then minimized (ReGPU `REGPU_WINDOW_BACKGROUND`; checked:
