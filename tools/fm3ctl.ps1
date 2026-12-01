@@ -40,7 +40,7 @@ function Start-Fm3Dev([switch]$Fresh, [hashtable]$Env = @{}) {
 function Fm3([string]$Command, [int]$TimeoutMs = 70000) {
   if (-not $script:Fm3Sock -or -not $script:Fm3Sock.Connected) {
     $script:Fm3Sock = New-Object System.Net.Sockets.TcpClient
-    $script:Fm3Sock.Connect("127.0.0.1", 7341)
+    $script:Fm3Sock.Connect("127.0.0.1", $(if ($env:FM3CTL_PORT) { [int]$env:FM3CTL_PORT } else { 7341 }))
     $script:Fm3Sock.ReceiveTimeout = $TimeoutMs
     $s = $script:Fm3Sock.GetStream()
     $script:Fm3Writer = New-Object System.IO.StreamWriter($s); $script:Fm3Writer.AutoFlush = $true

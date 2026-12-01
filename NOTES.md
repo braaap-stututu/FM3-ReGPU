@@ -2,6 +2,31 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-02: GitHub #9 (old profile crashes at load) and #5's reward car shown as another car
+- **Cause:** profiles saved while the memset bug was live (before 0.45) hold cars whose saved upgrade parts belong to
+  another car: #9's Nissan Versa (Data_Car 1209) with a Focus RS's parts (1086000 in all 11 slots), #5's Fiesta (1082)
+  with a Scirocco GT's (1077000). At load the game builds the car's physics (`sub_827C5FD8`); each part goes through
+  CreateCarPartUpgradeRecord (`sub_827BCD50`, `SELECT * FROM List_Upgrade<slot> WHERE Id=<part>`, then checks
+  Ordinal), which returns a null record for another car's part ("Ordinal doesn't match part's"), and the caller calls
+  through it: `indirect call to 00000000`. Part Ids are `Ordinal * 1000 + level` (level 0 = IsStock). A new 0.45
+  profile is fine. The Brera-shows-as-Fiesta report (#5) is most likely the same damage (a car whose CarBody part is
+  another car's); not seen in game here (the virtual pad didn't get into My Cars).
+- **Fix (`src/hooks/part_records.cpp`, default, `FM3_NO_PART_FALLBACK=1` = off):** (1) at `sub_827C5FD8`, a car whose
+  engine slot holds another car's part gets its stock parts written into its setup (setup +0 Ordinal, +4 42 part
+  words, +348 "use stock" flag) from the game's own stock list `sub_827C4548` (connection reference copied with
+  `sub_827FD148`, called on scratch below the guest r1); (2) other callers of `sub_827BCD50` (the garage's performance
+  figures `sub_8230F638` has its own copy) get the slot's stock part when the saved one gives no record. Both test
+  profiles load into the career, cars drawn right (`out/shots/issue9-career.png`, `issue5-career.png`). The repair is
+  redone at every load (the game didn't write it back on a main-menu exit); upgrades on those cars are lost (they were
+  another car's).
+- **Crash diagnostic (`src/indirect.cpp`):** an indirect-call miss now also logs the guest lr, r1, r3-r10, 64 stack
+  words and r3's object/vtable (the PPCContext found in the recompiled caller's non-volatile registers by unwinding).
+  The host line number of such a crash is unreliable (the compiler merges the miss calls): use the guest lr.
+- **Tests without touching the Godot runs:** `out/user-issues` (copy of settings at 1280x720, pipeline cache, `dlc`
+  junction, profiles `Issue9`, `Issue5J`), run folder `out/run-issues`, debug port 7342 (`REGPU_DEBUG_PORT`;
+  `tools/fm3ctl.ps1` follows `$env:FM3CTL_PORT`). Started directly with `build\release\fm3.exe` (clean 0.45 build
+  plus these two files). `build\rel` not rebuilt (the Godot session uses it).
+
 ### ▶ 2026-12-01: release 0.45.0-beta (user's request: "fully portable and an update through the launcher")
 - Windows only, as 0.44: portable zip, setup exe, updater patch zip (`installer/build-installer.ps1 -NoGameBuild
   -BuildDir build\release -NoLegacy`). Notes: `out/installer/dist/release-notes-0.45.0-beta.md`.
