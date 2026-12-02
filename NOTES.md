@@ -2,6 +2,13 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-02: release 0.45.1-beta (user: "Push, release, reply")
+- The #9/#5 profile repair and the #4 21:9 brightness fix below. Built as 0.45: `build\release` (committed sources +
+  `out/regpu-release` = pinned ReGPU + the seven setup.ps1 patches), `installer/build-installer.ps1 -NoGameBuild
+  -BuildDir build\release -NoLegacy`; portable zip, setup exe, updater patch zip on the GitHub pre-release
+  v0.45.1-beta (notes: `out/installer/dist/release-notes-0.45.1-beta.md`). Replies posted on #4, #5, #9 (#5: the
+  Brera itself not seen here, asked the reporter to confirm).
+
 ### ▶ 2026-12-02: GitHub #4 follow-up: 21:9 picture far too bright (ReGPU patch `regpu-wide-small-window`)
 - **Report:** 0.45 at 21:9: edge culling fixed, but the picture far too bright and a bright vertical seam (video on #4;
   their 0.44 video at Ladera looked normal). The new camera aspect code is not the cause (`FM3_NO_CAMERA_ASPECT` live:
@@ -18,7 +25,7 @@
   applied to the submodule working tree (`build\rel` not rebuilt: the Godot session uses it).
 - **How it was found:** the 21:9 frozen grid shows the same gap as the drive (136 vs 86), so it needs no driver;
   `tools`-free centre-brightness script on `Save-Fm3Shot` images; capture -> the draws reading 32x32 images.
-- Temporary `test ultrawide.cmd` (build\release in `out/user-issues`, `out/run-issues`, port 7342): remove when done.
+- The temporary `test ultrawide.cmd` was removed after the user's confirmation drive (test folders `out/user-issues`, `out/run-issues` kept).
 
 ### ▶ 2026-12-02: GitHub #9 (old profile crashes at load) and #5's reward car shown as another car
 - **Cause:** profiles saved while the memset bug was live (before 0.45) hold cars whose saved upgrade parts belong to
