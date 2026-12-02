@@ -1,0 +1,67 @@
+diff --git a/src/gpu/renderer.cpp b/src/gpu/renderer.cpp
+index 1b377e5..7278111 100644
+--- a/src/gpu/renderer.cpp
++++ b/src/gpu/renderer.cpp
+@@ -484,7 +484,7 @@ uint32_t BigPassSizeUncached()
+ // memos and their re-checks were ~8% of the draw thread). Defined below (PassScales).
+ struct PassScaleSnapshot
+ {
+-    uint32_t surface = ~0u, color = ~0u, generation = ~0u, tallInfo = ~0u, tallHeight = ~0u, tallKey = ~0u, outW = ~0u, outH = ~0u, epoch = ~0u;
++    uint32_t surface = ~0u, color = ~0u, generation = ~0u, tallInfo = ~0u, tallHeight = ~0u, tallKey = ~0u, outW = ~0u, outH = ~0u, epoch = ~0u, window = ~0u;
+     uint64_t drawId = 0; // the draw (t_passDrawId) it was last checked in
+     float scene = -1;
+     uint32_t big = 0, width = 0, height = 0;
+@@ -656,7 +656,21 @@ bool WidePass()
+         if (native >= 0)
+             pitch = pitch * MsaaAcross(msaa) / MsaaAcross(uint32_t(native));
+     }
+-    return pitch >= FrameW() && pitch <= FramePitch();
++    if (pitch < FrameW() || pitch > FramePitch())
++        return false;
++    // A pass the title confines to a small window of the frame-wide surface (FM3's exposure and bloom chain: 320x192,
++    // 64x32, 32x32 drawn on its 1280-pitch surface) is not the main view: widened, its images came out 4:3 wider than
++    // those of the narrow passes reading them (FM3's exposure pass on an 80-pitch surface), the exposure was measured
++    // from part of the luminance image and the picture went far too bright on wide screens (GitHub #4, 21:9).
++    // REGPU_NO_SMALL_WINDOW_RULE=1 (live): widened by the pitch alone, as before.
++    static LiveSwitch noWindowRule("REGPU_NO_SMALL_WINDOW_RULE");
++    if (!noWindowRule)
++    {
++        const uint32_t br = gpureg::Get(0x2082 /* PA_SC_WINDOW_SCISSOR_BR */), w = br & 0x7FFF, h = (br >> 16) & 0x7FFF;
++        if (w && h && w <= FrameW() / 2 && h <= FrameH() / 2)
++            return false;
++    }
++    return true;
+ }
+ // VR stereo (gpu.cpp stereo::): the eye being drawn, as a clip-space x offset (0: none).
+ float g_stereoClipX = 0.0f;
+@@ -692,8 +706,9 @@ const PassScaleSnapshot& PassScalesSlow()
+     // Asked ~25 times a draw: the memo is checked against the surface registers and the pass epoch (g_passEpoch:
+     // every other input bumps it), not each input (that check was ~7% of the draw thread, FM3 session 30).
+     // REGPU_PASS_SNAPSHOT_FULL_CHECK=1 compares every input again (A/B, live).
+-    const uint32_t surface = gpureg::Get(0x2000), color = gpureg::Get(0x2001) & 0xFFF, epoch = g_passEpoch.load(std::memory_order_relaxed);
+-    if (!g_passFullCheck && !g_passNoSnapshot && surface == s.surface && color == s.color && epoch == s.epoch && s.outH)
++    const uint32_t surface = gpureg::Get(0x2000), color = gpureg::Get(0x2001) & 0xFFF, epoch = g_passEpoch.load(std::memory_order_relaxed),
++                   window = gpureg::Get(0x2082); // the window scissor decides WidePass for small windows
++    if (!g_passFullCheck && !g_passNoSnapshot && surface == s.surface && color == s.color && epoch == s.epoch && s.outH && window == s.window)
+     {
+         s.drawId = t_passDrawId;
+         return s;
+@@ -701,7 +716,8 @@ const PassScaleSnapshot& PassScalesSlow()
+     const uint32_t generation = g_nativeMsaaGeneration.load(std::memory_order_relaxed);
+     const uint32_t outW = g_outputWidth.load(std::memory_order_relaxed), outH = g_outputHeight.load(std::memory_order_relaxed);
+     if (!g_passNoSnapshot && surface == s.surface && color == s.color && generation == s.generation && g_tallInfo == s.tallInfo &&
+-        g_tallHeight == s.tallHeight && g_tallKey == s.tallKey && outW == s.outW && outH == s.outH && outH && g_sceneScale == s.scene)
++        g_tallHeight == s.tallHeight && g_tallKey == s.tallKey && outW == s.outW && outH == s.outH && outH && g_sceneScale == s.scene &&
++        window == s.window)
+     {
+         s.epoch = epoch, s.drawId = g_passFullCheck ? 0 : t_passDrawId;
+         return s;
+@@ -709,7 +725,7 @@ const PassScaleSnapshot& PassScalesSlow()
+     PassScaleSnapshot& n = g_passNoSnapshot ? fresh : s;
+     n.epoch = epoch;
+     n.drawId = g_passNoSnapshot || g_passFullCheck ? 0 : t_passDrawId;
+-    n.surface = surface, n.color = color, n.generation = generation, n.tallInfo = g_tallInfo, n.tallHeight = g_tallHeight, n.tallKey = g_tallKey;
++    n.surface = surface, n.color = color, n.window = window, n.generation = generation, n.tallInfo = g_tallInfo, n.tallHeight = g_tallHeight, n.tallKey = g_tallKey;
+     n.outW = OutputWidth(), n.outH = OutputHeight(), n.scene = g_sceneScale;
+     n.big = BigPassSizeUncached();
+     const uint32_t frameW = FrameW(), frameH = FrameH();

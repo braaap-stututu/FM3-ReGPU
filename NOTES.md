@@ -2,6 +2,24 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-02: GitHub #4 follow-up: 21:9 picture far too bright (ReGPU patch `regpu-wide-small-window`)
+- **Report:** 0.45 at 21:9: edge culling fixed, but the picture far too bright and a bright vertical seam (video on #4;
+  their 0.44 video at Ladera looked normal). The new camera aspect code is not the cause (`FM3_NO_CAMERA_ASPECT` live:
+  no change); the same Maple Valley spot at 16:9 is normal (user drove both: centre brightness 186-205 at 21:9, 86 at 16:9).
+- **Cause:** `WidePass()` went by the surface pitch alone. FM3 draws its exposure/bloom chain (320x192, 64x32, 32x32;
+  final composite reads the exposure through a vertex fetch `vs:t17`, 32x32 `?36` at 18C25000) on its 1280-pitch
+  surface, so those passes were widened (host scale 2.0 x 1.5 at 2560x1080), while the exposure pass itself (draw on an
+  80-pitch surface, ps 4a17014edfabf5f0) was not (1.5 x 1.5): the two read each other's images at different scales and
+  the exposure came from part of the luminance image.
+- **Fix:** a pass whose window scissor (`PA_SC_WINDOW_SCISSOR_BR`) is at most half the frame each way is not the main
+  view; the pass-scale memo keys on the window scissor too. `REGPU_NO_SMALL_WINDOW_RULE=1` (live) = as before. Frozen grid
+  2560x1080: centre 136 -> 84 (16:9: 86); user's Maple Valley spot 178 -> 84. Made in `out/regpu-release` (the clean
+  copy `build\release` uses), patch added to setup.ps1's list (verified on the scratch index with the other six) and
+  applied to the submodule working tree (`build\rel` not rebuilt: the Godot session uses it).
+- **How it was found:** the 21:9 frozen grid shows the same gap as the drive (136 vs 86), so it needs no driver;
+  `tools`-free centre-brightness script on `Save-Fm3Shot` images; capture -> the draws reading 32x32 images.
+- Temporary `test ultrawide.cmd` (build\release in `out/user-issues`, `out/run-issues`, port 7342): remove when done.
+
 ### ▶ 2026-12-02: GitHub #9 (old profile crashes at load) and #5's reward car shown as another car
 - **Cause:** profiles saved while the memset bug was live (before 0.45) hold cars whose saved upgrade parts belong to
   another car: #9's Nissan Versa (Data_Car 1209) with a Focus RS's parts (1086000 in all 11 slots), #5's Fiesta (1082)
