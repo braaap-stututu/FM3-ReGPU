@@ -2,6 +2,14 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-03: video memory estimate on the Graphics tab (follow-up to #11, user: "Yes, add it")
+- `vramEstimateMb` / `renderVram` (`launcher/FM3Launcher/wwwroot/app.js`), a line under Supersampling: about 3.5 GB +
+  120 bytes per rendered sample (render size as fm3.exe's `RenderSize`/`SceneScale`: forced aspect, supersampling or
+  the upscaler's scale; MSAA 1 under FSR 3/4, XeSS, TAA). Fitted to fm3.log memory lines (1440p 4x ~5.8 GB measured /
+  5.3 estimated; #11's 3440x1440 4x SSAA 2x 12.4 / 12.8; 1440p 1x 3.7 / 3.9). Against the chosen card's memory
+  (`gpus[].memoryMb`, DXGI; Automatic = the largest): amber above 60%, red above 75% (Windows keeps a share; #11 ran
+  out at ~78% of 16 GB). Not seen in the launcher window (built; the arithmetic checked in the browser pane).
+
 ### ▶ 2026-12-03: release 0.46.0-beta (user: "push, release and reply please"); GitHub #11 answered
 - Everything since 0.45.2 (DLC tile + licence bits + overlapping-pack merges, mods/variants/Mods tab/profile flags,
   PFP-3 install, AI at 60 Hz, Play at the top). Built as before (`build\release`, installer script `-NoGameBuild

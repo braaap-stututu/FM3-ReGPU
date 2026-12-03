@@ -271,6 +271,7 @@
         <span>Supersampling (SSAA)</span>
         <select id="ssaa"></select>
       </label>
+      <div class="hint vram-hint" id="vram-hint" data-tip="An estimate of the video memory the game needs at these settings (resolution, aspect, MSAA, supersampling or upscaler), from measured runs: about 3.5 GB plus the render surfaces. When the game needs more than the card can give it (Windows keeps some for other programs), the driver moves memory out to system RAM and the game drops to about 16 fps until it fits again (GitHub #11). Lower supersampling first, then MSAA."></div>
       <div class="toggle-row" id="eqaaRow" data-tip="AMD's enhanced quality anti-aliasing: with MSAA on, the graphics card stores more coverage samples than colour samples, for smoother edges at about the cost of the MSAA level you chose. Only where the driver offers it (fm3.log says so at start: 'MSAA quality levels'); otherwise nothing changes. Read when the game starts.">
         <div><div class="toggle-title">EQAA</div><div class="toggle-sub">With MSAA, AMD cards, where the driver offers it</div></div>
         <button class="switch" id="eqaa" role="switch"></button>

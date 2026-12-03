@@ -141,6 +141,40 @@ function hideTip() {
   tip.hidden = true
 }
 
+// ---- Video memory estimate (GitHub #11): the render surfaces grow with width x height x supersampling^2 x MSAA.
+// Fitted to fm3.log memory lines: 1440p 4x ~5.8 GB, 3440x1440 4x with 2x supersampling ~12.4 GB, 1440p 1x ~3.7 GB.
+// Same render size and scene scale as fm3.exe (src/settings.cpp RenderSize / SceneScale).
+function vramEstimateMb(set) {
+  let [w, h] = String(set.resolution || "1280x720").split("x").map(Number)
+  if (!w || !h) return 0
+  let [aw, ah] = /^\d+:\d+$/.test(set.aspect || "") ? set.aspect.split(":").map(Number) : [w, h]
+  if (aw * 9 < ah * 16) { aw = 16; ah = 9 }
+  if (w * ah > h * aw) w = Math.floor(h * aw / ah) & ~1
+  else h = Math.floor(w * ah / aw) & ~1
+  const fsrAa = set.upscaler === "fsr3" || set.upscaler === "fsr4" || set.upscaler === "xess"
+  let msaa = Number(set.msaa) || 1
+  if (fsrAa || set.aa === "taa") msaa = 1
+  const scale = set.upscaler !== "off" ? [1, 1 / 1.5, 1 / 1.7, 0.5, 1 / 3][Math.min(4, Math.max(0, set.upscale | 0))] : (Number(set.ssaa) || 1)
+  const samples = w * scale * h * scale * msaa
+  return 3500 + samples * 120 / 1048576
+}
+function renderVram(set, gpus) {
+  const e = $("vram-hint")
+  if (!e) return
+  const est = vramEstimateMb(set)
+  const withMem = (gpus || []).filter((g) => g.memoryMb >= 1024)
+  const card = set.gpu ? withMem.find((g) => g.value === set.gpu) : withMem.reduce((a, g) => (!a || g.memoryMb > a.memoryMb ? g : a), null)
+  const gb = (mb) => (mb / 1024).toFixed(1)
+  e.className = "hint vram-hint"
+  if (!card) { e.textContent = `Video memory needed: about ${gb(est)} GB.`; return }
+  const share = est / card.memoryMb
+  e.textContent = `Video memory needed: about ${gb(est)} GB of ${gb(card.memoryMb)} GB.` +
+    (share > 0.75 ? " Too much: Windows keeps part of the card for other programs, so the game will run out and drop to ~16 fps. Lower supersampling first, then MSAA." :
+     share > 0.6 ? " Close to the card's limit: with other programs open the game can drop to ~16 fps. Lower supersampling or MSAA if it does." : "")
+  if (share > 0.75) e.classList.add("bad")
+  else if (share > 0.6) e.classList.add("warn")
+}
+
 // ---- tabs
 
 function showPage(name) {
@@ -273,6 +307,7 @@ function render() {
   $("ssaa").disabled = noSsaa
   $("ssaaField").classList.toggle("off", noSsaa)
   $("eqaaRow").classList.toggle("off", set.msaa <= 1)
+  renderVram(set, gpus)
   fill($("upscaler"), o.upscalers, set.upscaler)
   // FSR 3 does its own anti-aliasing: fm3.exe turns MSAA off under it (src/settings.cpp), so it's greyed out here.
   const fsrAa = set.upscaler === "fsr3" || set.upscaler === "fsr4" || set.upscaler === "xess"
