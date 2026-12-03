@@ -203,6 +203,7 @@ PPC_FUNC(sub_822580C8)
 
 void MemScanOnSwap(uint64_t frame); // hooks/common/mem_scan.cpp
 void CameraAspectFrame();           // hooks/camera_aspect.cpp
+void SqlDebugFrame(PPCContext& ctx); // hooks/part_records.cpp: FM3_SQL=<query> (debug)
 
 namespace
 {
@@ -220,6 +221,7 @@ void Override(PPCContext& ctx)
     const uint64_t frame = g_mainFrames.fetch_add(1, std::memory_order_relaxed) + 1;
     ::MemScanOnSwap(frame); // hooks/common/mem_scan.cpp: FM3_SCAN_FLOAT=<bits>,<main frame>, debug
     ::CameraAspectFrame();  // hooks/camera_aspect.cpp: ultrawide off again when no view was widened lately
+    ::SqlDebugFrame(ctx);   // hooks/part_records.cpp: FM3_SQL=<query>, debug
     // FM3_MAINLOOP_LOG=1 (live, session 47: the main thread's CPU at the 60 cap): main-loop frames per second, every 5 s.
     static LiveSwitch loopLog("FM3_MAINLOOP_LOG");
     if (loopLog)

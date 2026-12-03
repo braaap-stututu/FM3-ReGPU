@@ -2,6 +2,26 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-03: GitHub #10: buying a car overwrites other garage cars on a pre-0.45 profile
+- **Cause:** the profile's `Profile0_Career_Garage` (the profile tables are copied into the game database at load by
+  `sub_8277E1A8`, "INSERT INTO [%s%s] SELECT * FROM filedb.[%s]") had a row with every field NULL (rowid 4: memset
+  damage from before 0.45). The new-car Id allocator `sub_8227E2F0` ("SELECT Id FROM <garage> ORDER BY Id ASC", first
+  row whose Id is above its 1-based position) reads that NULL row first as a large number and returns 1, so every car
+  bought since got garage Id 1 (#10's profile: Versa 1209 = the real Id 1, then Focus RS 1086, Firebird 1065, VX220 487
+  all Id 1), and saving any of them (UPDATE ... WHERE Id = %d) wrote parts, stats and picture into all. #9's "Versa
+  with Focus RS parts" was this too (the part repair of 0.45.1 is still right for it).
+- **Fix (`src/hooks/part_records.cpp`, `FM3_NO_GARAGE_REPAIR=1` = off):** after the profile tables are copied in,
+  rows without an Id are deleted and each later row sharing an Id gets max + 1 (logged `garage repair:`); the game
+  writes the repaired table at its next save (a second boot needed no repair). The allocator's answer is checked: a
+  taken Id is replaced by max + 1. On #10's profile: 1 empty row deleted, Focus RS / Firebird / VX220 Ids 6 / 7 / 8, My
+  Cars lists the four cars by their own names. Left: the Versa and Focus RS keep the Firebird's garage picture and all
+  four the copied class figure until the game saves that car again; their parts were another car's (the part repair
+  gives them stock parts when they are built).
+- **New debug:** `FM3_SQL=<query>` (live, `Fm3 "env FM3_SQL SELECT ... AS v FROM ..."`) runs a query on the game's
+  database at the next main frame and logs column `v` of the first row (no `group_concat` in the game's SQLite; wrap
+  columns in `quote()`, NULL makes a `||` chain empty). How #10 was read: `SELECT 'r'||rowid||' '||quote(Id)||...
+  FROM Profile0_Career_Garage LIMIT 1 OFFSET n`.
+
 ### ▶ 2026-12-02: release 0.45.1-beta (user: "Push, release, reply")
 - The #9/#5 profile repair and the #4 21:9 brightness fix below. Built as 0.45: `build\release` (committed sources +
   `out/regpu-release` = pinned ReGPU + the seven setup.ps1 patches), `installer/build-installer.ps1 -NoGameBuild
