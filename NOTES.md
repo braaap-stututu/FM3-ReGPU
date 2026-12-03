@@ -4,7 +4,8 @@
 
 ### ▶ 2026-12-03: release 0.46.2-beta (user: "Push and release")
 - 0.46.1 + the garage rebuild below (every car back as a stock copy). Same build steps; pre-release v0.46.2-beta with
-  setup exe, portable zip, patch zip (notes `out/installer/dist/release-notes-0.46.2-beta.md`). No issue replies.
+  setup exe, portable zip, patch zip (notes `out/installer/dist/release-notes-0.46.2-beta.md`). Replies on #9, #10,
+  #5 pointing to Rebuild garage (#5: asked whether the Brera is right afterwards).
 
 ### ▶ 2026-12-03: profile garage rebuild (user: "recreate the completed events and the player stats but reset the cars")
 - **Then (user: "it should re-add the other cars but without the upgrades and stuff that broke them"):** every garage
