@@ -970,7 +970,7 @@ $("prof-cr-apply").onclick = () => {
 $("prof-rb-apply").onclick = () => guarded(async () => {
   const name = profileSel
   if (!name) return
-  if (!await confirmBox(`Rebuild ${name}'s garage?`, `Every car in ${name}'s garage is removed, with its upgrades and paint, and the profile gets a fresh stock copy of its first career car. Completed events, results, level, XP, credits and stats stay. A backup is made first (Backups, on the left). The game does it the next time ${name} is played.`, "Rebuild")) return
+  if (!await confirmBox(`Rebuild ${name}'s garage?`, `Every car in ${name}'s garage comes back as a fresh stock copy: its upgrades, tuning, car groups and paint are gone. Completed events, results, level, XP, credits and stats stay. A backup is made first (Backups, on the left). The game does it the next time ${name} is played.`, "Rebuild")) return
   const r = await call("profiles.rebuild", { name })
   profiles = r.state
   renderProfiles()

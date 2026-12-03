@@ -71,9 +71,9 @@ internal static class Profiles
 
     public static void CancelEdit(string name) => File.Delete(Path.Combine(Dir(name), "profile-edit.ini"));
 
-    // Garage rebuild (src/hooks/profile_rebuild.cpp): the game gives the profile a fresh stock starter, makes it the career
-    // car, deletes every other car with its upgrades and liveries, keeps events, results and stats, and saves. A backup
-    // is made first. starter = a car ordinal, 0 = the profile's first career car.
+    // Garage rebuild (src/hooks/profile_rebuild.cpp): the game puts every car back as a fresh stock copy (no upgrades,
+    // groups or liveries), keeps the career car, events, results and stats, and saves. A backup is made first.
+    // starter = a car ordinal for an empty garage, 0 = the profile's first career car.
     public static Backup RequestRebuild(string name, int starter)
     {
         var backup = MakeBackup(name, "before garage rebuild");

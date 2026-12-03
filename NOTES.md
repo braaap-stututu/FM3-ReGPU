@@ -3,6 +3,13 @@
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
 ### ▶ 2026-12-03: profile garage rebuild (user: "recreate the completed events and the player stats but reset the cars")
+- **Then (user: "it should re-add the other cars but without the upgrades and stuff that broke them"):** every garage
+  car is given again as a fresh stock copy (`sub_82288668` per car ordinal), then its old row and upgrades are deleted,
+  one car at a time (the garage limit `sub_8227E270`, 550 slots, never sees both sets); cars whose ordinal this install
+  lacks (DLC) or the game refuses stay as they were; the fresh copy of the old career car is the career car; groups +
+  liveries cleared; `starter=` only for an empty garage. Checked: Baseline copy 6 -> 6 stock cars (CR-X still career),
+  0 upgrades, stats/results kept, same after a restart; #9 copy 5 -> 5 stock cars (Fiat, Brera, Clio, Versa, Focus RS),
+  restart clean (no garage repair, no part fallback). The text below describes the first version (one starter).
 - Saves are encrypted (`cmss` containers: ForzaProfile, PlayerDatabase, VersionFlags), so the game does it. A profile =
   8 tables (Profile0_Career_AIHistory, CarGroups, EventResults(EventId, Place), Garage, PurchasedParts,
   RaceResults(RaceId, Place), TrackUsage, DLC_CarsSeen; templates NewProfile_* in gamedb.slt) + the property tree
