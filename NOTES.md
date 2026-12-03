@@ -2,6 +2,27 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-03: profile garage rebuild (user: "recreate the completed events and the player stats but reset the cars")
+- Saves are encrypted (`cmss` containers: ForzaProfile, PlayerDatabase, VersionFlags), so the game does it. A profile =
+  8 tables (Profile0_Career_AIHistory, CarGroups, EventResults(EventId, Place), Garage, PurchasedParts,
+  RaceResults(RaceId, Place), TrackUsage, DLC_CarsSeen; templates NewProfile_* in gamedb.slt) + the property tree
+  (`Main/...` from ProfileSchema\ForzaProfile.sch: Level, XP, Credits, winnings, distance, wins, CareerCar = garage Id,
+  InitialCarId, Flags; `calendar.cal` is static game data). Progress tables don't reference garage cars.
+- **`src/hooks/profile_rebuild.cpp`**, request `<profile>\profile-rebuild.ini` (`starter=<ordinal>` optional, default
+  Main/InitialCarId), run from profile_edit.cpp's GetCredits hook at the **first read after a profile loads** only:
+  gives the starter via `sub_82288668` (garage = `sub_82363170`; the same call the new-career setup `sub_823E1D90` makes
+  for car 415; NOT `sub_822892A0`, the dealership buy: it checks credits >= BaseCost), `sub_822889F8(garage, id)` = set
+  career car, deletes other Garage rows, their PurchasedParts, CarGroups and `ForzaProfile\Liveries\*.liv`, then saves
+  as the new-career setup does: `sub_822664A8(profile)` + `sub_82269680(profile, 1, 0)` (quitting from the menus does
+  NOT save a profile: the first test lost the rebuild). Renamed to `profile-rebuild.applied.ini` + `result=` line.
+  Property get/set helpers (sub_827FADE8 path, sub_826F7750/sub_8289CA68 get, sub_826EE8D0/sub_826F79B0 set) in the file.
+- **Launcher** Profiles tab: **Rebuild garage…** panel (backup first `MakeBackup(name, "before garage rebuild")`,
+  `profiles.rebuild` / `profiles.cancelRebuild`, waiting / last-rebuild status from the applied file).
+- Checked on a copy of Baseline (test folder): 6 cars -> 1 (Scion xD default, CR-X with starter=320), career car 5 -> 3,
+  9 liveries removed, kept level 2 / XP 15700 / 3591 CR / 7 races / 2 event + 4 race results / 12 AI history; after a
+  restart still 1 car, no repairs, menu shows the new car. Not done on a real broken profile (#9/#10's) yet; launcher
+  panel not seen in the window.
+
 ### ▶ 2026-12-03: release 0.46.1-beta (user: "push it and release it")
 - 0.46.0 + the video memory estimate below. Same build steps; pre-release v0.46.1-beta with setup exe, portable zip,
   patch zip (notes `out/installer/dist/release-notes-0.46.1-beta.md`). No issue reply this time.

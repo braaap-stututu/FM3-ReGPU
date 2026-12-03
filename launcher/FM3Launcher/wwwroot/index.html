@@ -529,6 +529,16 @@
       <div class="status" id="prof-edit-status"></div>
       <div class="buttons-row"><button class="ghost small" id="prof-edit-cancel" hidden>Cancel the request</button></div>
     </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Rebuild garage</h2><span class="count" id="prof-rb-name"></span></div>
+      <p class="hint">For a profile whose cars are broken (cars that turned into other cars, wrong parts, crashes when a car loads). The game gives the profile a fresh stock car (its first career car) and makes it the career car, then removes every other car with its upgrades and paint. Completed events, race results, level, XP, credits and all stats stay. A backup is made first; the game does it the next time this profile is played, and saves at once.</p>
+      <div class="buttons-row">
+        <button class="ghost small danger" id="prof-rb-apply" data-tip="Backs the profile up, then asks the game to rebuild its garage the next time the profile is played.">Rebuild garage…</button>
+        <button class="ghost small" id="prof-rb-cancel" hidden>Cancel the request</button>
+      </div>
+      <div class="status" id="prof-rb-status"></div>
+    </section>
   </main>
 
   <!-- SETTINGS -->

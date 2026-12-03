@@ -100,6 +100,14 @@ PPC_FUNC(sub_82261010)
     static ULONGLONG nextCheck = 0;
     const uint32_t profile = ctx.r3.u32;
     const ULONGLONG now = GetTickCount64();
+    if (!busy && profile)
+    {
+        bool ProfileRebuild(PPCContext& ctx, uint8_t* base, uint32_t profile); // profile_rebuild.cpp
+        busy = true;
+        ProfileRebuild(ctx, base, profile);
+        busy = false;
+        ctx.r3.u64 = profile;
+    }
     Edit e;
     if (busy || !profile || now < nextCheck || (nextCheck = now + 1000, !ReadRequest(e)))
     {

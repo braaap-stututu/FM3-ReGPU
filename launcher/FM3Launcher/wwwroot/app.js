@@ -899,6 +899,11 @@ function renderProfiles() {
   $("prof-cr-apply").disabled = !p
   $("prof-edit-status").textContent = p && p.pendingEdit ? `Waiting for the game: ${p.pendingEdit}.` : ""
   $("prof-edit-cancel").hidden = !(p && p.pendingEdit)
+  $("prof-rb-name").textContent = p ? p.name : ""
+  $("prof-rb-apply").disabled = !p || !!(p && p.pendingRebuild)
+  $("prof-rb-cancel").hidden = !(p && p.pendingRebuild)
+  $("prof-rb-status").textContent = !p ? "" : p.pendingRebuild ? "Waiting for the game: the garage is rebuilt the next time this profile is played (start it, go past the title screen)." :
+    p.lastRebuild ? `Last rebuild ${p.lastRebuild}` : ""
 
   const bl = $("prof-backups")
   bl.replaceChildren()
@@ -962,6 +967,16 @@ $("prof-cr-apply").onclick = () => {
   profileCall("profiles.credits", { name: profileSel, mode, amount },
     `${profileSel}: ${mode === "set" ? "credits set to" : "adds"} ${amount.toLocaleString()} CR the next time it's played.`)
 }
+$("prof-rb-apply").onclick = () => guarded(async () => {
+  const name = profileSel
+  if (!name) return
+  if (!await confirmBox(`Rebuild ${name}'s garage?`, `Every car in ${name}'s garage is removed, with its upgrades and paint, and the profile gets a fresh stock copy of its first career car. Completed events, results, level, XP, credits and stats stay. A backup is made first (Backups, on the left). The game does it the next time ${name} is played.`, "Rebuild")) return
+  const r = await call("profiles.rebuild", { name })
+  profiles = r.state
+  renderProfiles()
+  toast(`Backed up. Play ${name} to rebuild its garage.`, true)
+})
+$("prof-rb-cancel").onclick = () => profileCall("profiles.cancelRebuild", { name: profileSel }, "Request cancelled.")
 $("prof-edit-cancel").onclick = () => profileCall("profiles.cancelEdit", { name: profileSel }, "Request cancelled.")
 $("prof-backups-open").onclick = () => guarded(() => call("profiles.openBackups"))
 

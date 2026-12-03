@@ -263,6 +263,14 @@ public sealed class Bridge
             case "profiles.credits":
                 Profiles.RequestCredits(Str(a, "name"), Str(a, "mode"), a?["amount"]?.GetValue<long>() ?? 0);
                 return ProfilesState();
+            case "profiles.rebuild":
+                {
+                    var b = Profiles.RequestRebuild(Str(a, "name"), a?["starter"]?.GetValue<int>() ?? 0);
+                    return new { backup = b.File, state = ProfilesState() };
+                }
+            case "profiles.cancelRebuild":
+                Profiles.CancelRebuild(Str(a, "name"));
+                return ProfilesState();
             case "profiles.cancelEdit":
                 Profiles.CancelEdit(Str(a, "name"));
                 return ProfilesState();

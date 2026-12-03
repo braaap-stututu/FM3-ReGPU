@@ -15,7 +15,7 @@ internal static class Profiles
     public static readonly string Root = Path.Combine(Paths.User, "profiles");
     public static readonly string Backups = Path.Combine(Paths.User, "backups");
 
-    public record Info(string Name, string Xuid, long Bytes, DateTime? LastPlayed, bool Active, string? PendingEdit, List<Mods.Flag> Mods);
+    public record Info(string Name, string Xuid, long Bytes, DateTime? LastPlayed, bool Active, string? PendingEdit, List<Mods.Flag> Mods, bool PendingRebuild, string? LastRebuild);
     public record Backup(string File, string Profile, long Bytes, DateTime Made);
 
     public static List<Info> List()
@@ -30,7 +30,8 @@ internal static class Profiles
             var files = Directory.Exists(content) ? new DirectoryInfo(content).EnumerateFiles("*", SearchOption.AllDirectories).ToList() : [];
             DateTime? last = files.Count > 0 ? files.Max(f => f.LastWriteTime) : null;
             list.Add(new Info(dir.Name, XuidOf(dir.Name), files.Sum(f => f.Length), last,
-                string.Equals(FolderName(active), dir.Name, StringComparison.OrdinalIgnoreCase), PendingEdit(dir.FullName), FlagsOrNone(dir.FullName)));
+                string.Equals(FolderName(active), dir.Name, StringComparison.OrdinalIgnoreCase), PendingEdit(dir.FullName), FlagsOrNone(dir.FullName),
+                File.Exists(Path.Combine(dir.FullName, "profile-rebuild.ini")), LastRebuild(dir.FullName)));
         }
         return list;
     }
@@ -69,6 +70,28 @@ internal static class Profiles
     }
 
     public static void CancelEdit(string name) => File.Delete(Path.Combine(Dir(name), "profile-edit.ini"));
+
+    // Garage rebuild (src/hooks/profile_rebuild.cpp): the game gives the profile a fresh stock starter, makes it the career
+    // car, deletes every other car with its upgrades and liveries, keeps events, results and stats, and saves. A backup
+    // is made first. starter = a car ordinal, 0 = the profile's first career car.
+    public static Backup RequestRebuild(string name, int starter)
+    {
+        var backup = MakeBackup(name, "before garage rebuild");
+        File.WriteAllText(Path.Combine(Dir(name), "profile-rebuild.ini"),
+            "; Written by the launcher: fm3.exe rebuilds the garage the next time the profile is played, then renames it.\r\n" +
+            $"starter={(starter > 0 ? starter.ToString() : "")}\r\n");
+        return backup;
+    }
+
+    public static void CancelRebuild(string name) => File.Delete(Path.Combine(Dir(name), "profile-rebuild.ini"));
+
+    static string? LastRebuild(string folder)
+    {
+        var file = Path.Combine(folder, "profile-rebuild.applied.ini");
+        if (!File.Exists(file)) return null;
+        var result = File.ReadAllLines(file).LastOrDefault(l => l.StartsWith("result="));
+        return result is null ? null : $"{File.GetLastWriteTime(file):d}: {result[7..]}";
+    }
 
     /// <summary>The folder fm3.exe uses for a profile name (runtime.cpp: characters Windows forbids become '_').</summary>
     public static string FolderName(string name) =>
