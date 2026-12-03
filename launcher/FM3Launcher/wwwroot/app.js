@@ -31,6 +31,7 @@ if (host) host.addEventListener("message", (e) => {
   const m = e.data
   if (m.event === "wheel") return typeof wheelEvent === "function" && wheelEvent(m.data) // wheel.js
   if (m.event === "disc2") return disc2Progress(m.data)
+  if (m.event === "dlc") return dlcProgress(m.data)
   if (m.event === "disc1") return disc1Progress(m.data)
   if (m.event === "benchmark") return benchProgress(m.data)
   if (m.event === "update") return updateProgress(m.data)
@@ -358,6 +359,7 @@ function render() {
   }
   renderTile()
   renderDisc2()
+  renderDlc()
   if (window.tripleRender) tripleRender() // the Triple screens page (triple.js)
 
   // settings page
@@ -538,6 +540,46 @@ async function disc2Install(cmd) {
 }
 $("disc2Iso").onclick = () => disc2Install("disc2.iso")
 $("disc2Folder").onclick = () => disc2Install("disc2.folder")
+
+// ---- Downloadable content (Disc2.Extras): packs that weren't on Disc 2, installed from their package files
+
+let dlcBusy = false
+function renderDlc() {
+  if (dlcBusy || !state.dlc) return
+  const list = state.dlc
+  const e = $("tile-dlc-status")
+  e.textContent = list.length ? `✓ ${list.length} ${list.length === 1 ? "pack" : "packs"} installed` : "None installed: DLC packs not on Disc 2 (optional)"
+  e.className = "tile-status " + (list.length ? "ok" : "")
+  $("dlc-list").textContent = list.map((p) => p.title || p.name).join(" · ")
+  $("tile-dlc").classList.remove("busy", "done", "err")
+}
+function dlcProgress(d) {
+  const e = $("tile-dlc-status")
+  if (/^\d+%$/.test(d.text)) $("dlc-bar").style.width = d.text
+  else { e.textContent = d.text; e.className = "tile-status" }
+}
+async function dlcInstall(cmd) {
+  if (dlcBusy || disc2Busy) return toast("Still installing.")
+  dlcBusy = true
+  const tile = $("tile-dlc")
+  tile.classList.add("busy")
+  $("dlc-bar").style.width = "0%"
+  try {
+    const r = await call(cmd)
+    dlcBusy = false
+    if (r === null) return renderDlc()
+    state = r
+    render()
+    toast("Content installed.", true)
+  } catch (err) {
+    dlcBusy = false
+    renderDlc()
+    tile.classList.add("err")
+    toast(err.message)
+  }
+}
+$("dlcFolder").onclick = () => dlcInstall("dlc.folder")
+$("dlcFile").onclick = () => dlcInstall("dlc.file")
 
 $("gameReset").onclick =() => guarded(async () => { state = await call("game.reset"); render() })
 $("gameCheck").onclick = () => runTile(async () => {

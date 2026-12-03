@@ -28,6 +28,37 @@ public static class Disc2
         return new Package(p, installed, title);
     }).ToList();
 
+    /// <summary>Installed packages that aren't Disc 2's: downloaded DLC (Pre-Order, VIP, Community, Stig's Garage
+    /// and Forza Ultimate packs...), installed from their package files the same way.</summary>
+    public static List<Package> Extras()
+    {
+        if (!Directory.Exists(Dir)) return [];
+        return Directory.EnumerateDirectories(Dir).Select(Path.GetFileName).OfType<string>()
+            .Where(n => !Packages.Contains(n, StringComparer.OrdinalIgnoreCase) && File.Exists(Path.Combine(Dir, n + ".license")))
+            .Select(n =>
+            {
+                var t = Path.Combine(Dir, n + ".title");
+                return new Package(n, true, File.Exists(t) ? System.Text.Encoding.Unicode.GetString(File.ReadAllBytes(t)) : "");
+            }).OrderBy(p => p.Title).ToList();
+    }
+
+    // A file that is an FM3 downloadable-content package (STFS, title 4D53084D, type 2).
+    static bool IsFm3Package(string file)
+    {
+        try
+        {
+            using var f = File.OpenRead(file);
+            if (f.Length < 0x2000) return false;
+            var head = new byte[4];
+            f.ReadExactly(head);
+            if (!(head.AsSpan().SequenceEqual("LIVE"u8) || head.AsSpan().SequenceEqual("PIRS"u8) || head.AsSpan().SequenceEqual("CON "u8)))
+                return false;
+            var s = new Stfs(f, 0);
+            return s.TitleId == Stfs.Fm3TitleId && s.ContentType == 2;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
+    }
+
     // One package to install: where it is read from.
     sealed record Source(string Name, string File, long Offset, long Size);
 
@@ -52,7 +83,8 @@ public static class Disc2
             {
                 var name = Path.GetFileName(file);
                 var inContent = Path.GetDirectoryName(file)!.EndsWith(@"4D53084D\00000002", StringComparison.OrdinalIgnoreCase);
-                if (inContent || Packages.Contains(name, StringComparer.OrdinalIgnoreCase))
+                // Disc 2's layout or names, or (downloaded DLC kept anywhere in the folder) any FM3 content package.
+                if (inContent || Packages.Contains(name, StringComparer.OrdinalIgnoreCase) || IsFm3Package(file))
                     found.Add(new Source(name, file, 0, new FileInfo(file).Length));
             }
         }
@@ -67,7 +99,7 @@ public static class Disc2
         if (Game.Running) throw new InvalidOperationException("Close the game first: it reads the content packages while it runs.");
         var found = Find(source);
         if (found.Count == 0)
-            throw new InvalidDataException($"No content packages in {Path.GetFileName(source)}: choose the Disc 2 image (\"Content Install Disc\"), its extracted folder, or the package files.");
+            throw new InvalidDataException($"No Forza Motorsport 3 content packages in {Path.GetFileName(source)}: choose the Disc 2 image (\"Content Install Disc\"), its extracted folder, a DLC package file, or a folder holding them.");
         Directory.CreateDirectory(Dir);
         long total = found.Sum(x => x.Size);
         var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(Dir))!);
@@ -93,8 +125,12 @@ public static class Disc2
             installed.Add(Stfs.FolderName(p.Name));
             report($"{p.Name}: {files} files");
         }
-        var missing = Status().Where(s => !s.Installed).Select(s => s.Name).ToList();
-        report(missing.Count == 0 ? "All 8 Disc 2 packages are installed." : $"Not installed yet: {string.Join(", ", missing)}");
+        if (installed.Any(n => Packages.Contains(n, StringComparer.OrdinalIgnoreCase)))
+        {
+            var missing = Status().Where(s => !s.Installed).Select(s => s.Name).ToList();
+            report(missing.Count == 0 ? "All 8 Disc 2 packages are installed." : $"Not installed yet: {string.Join(", ", missing)}");
+        }
+        else report(installed.Count == 1 ? "1 content pack installed." : $"{installed.Count} content packs installed.");
         return installed;
     }
 }

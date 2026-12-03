@@ -132,6 +132,26 @@ public sealed class Bridge
                     await Task.Run(() => Disc2.Install(source, line => Post(new { @event = "disc2", data = new { text = line } })));
                     return State();
                 }
+            // Downloaded DLC packs (Pre-Order, VIP, Community, Stig's Garage...): STFS package files, installed like
+            // Disc 2's (Disc2.Install); progress as "dlc" events.
+            case "dlc.file":
+            case "dlc.folder":
+                {
+                    string? source;
+                    if (cmd == "dlc.file")
+                    {
+                        var files = await _window.PickFile("Choose a Forza Motorsport 3 content package file", [("All files", ["*.*"])]);
+                        source = files is { Length: > 0 } ? files[0] : null;
+                    }
+                    else
+                    {
+                        var dirs = await _window.PickFolder("Choose a folder holding Forza Motorsport 3 content packages (subfolders are searched)", null);
+                        source = dirs is { Length: > 0 } ? dirs[0] : null;
+                    }
+                    if (source is null) return null;
+                    await Task.Run(() => Disc2.Install(source, line => Post(new { @event = "dlc", data = new { text = line } })));
+                    return State();
+                }
             case "launch":
                 if (a?["settings"].Deserialize<GameSettings>(Json) is { } toSave) SaveFromPage(toSave);
                 // (The Play tab, or the VR / Triple screens tab's own Play button.)
@@ -335,6 +355,7 @@ public sealed class Bridge
             },
             shaders = ShaderCache.Get(),
             disc2 = Disc2.Status(),
+            dlc = Disc2.Extras(),
             linux = Platform.Linux ? new
             {
                 runners = Runner.Choices().Select(c => new { value = c.Value, name = c.Name, available = c.Available }),

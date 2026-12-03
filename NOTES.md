@@ -2,9 +2,24 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-03: downloaded DLC packs (not on Disc 2) installable from the launcher
+- The user's four marketplace packs (`FM3 DLC\<pack>\Content\0000000000000000\4D53084D\00000002\<42-char name>`,
+  gitignored): Pre-Order Car Pack (licence mask 0x20), VIP Car Pack (0x2), Community Pack (0xFF), Stig's Garage and
+  Forza Ultimate Car Pack (0xFFFFFFFF). Plain LIVE STFS, title 4D53084D, type 2: the Disc 2 installer (`Disc2.cs` +
+  `Stfs.cs`) already unpacks them; the game mounts every finished folder in `<user>\dlc` (12 DLCRoots now).
+- Launcher: new Play-tab tile **Downloadable content** (From folder… = searches subfolders for FM3 content packages
+  by header, Package file…, Open folder), lists installed non-Disc-2 packs (`Disc2.Extras()`, state `dlc`); bridge
+  `dlc.folder` / `dlc.file`, progress events `dlc`; `--install-disc2 <folder>` installs them too. Not seen in the
+  launcher window yet (installed with the command line).
+- Installed into `out\user\dlc`. Test boot (out/user-issues, Baseline copy): the packs' `media/db/patch` merges
+  unpack, and Data_Car has VIP 10/10, Community 10/10, Pre-Order 6/6 and Stig's 7/10 rows (1202, 1260, 1275 are
+  "purchased" flags for cars of packs not in the set: no rows, harmless). The packs' `Media/LicenseMasks/<bit>.sql`
+  run per mask bit: **Pre-Order mask 0x20 unlocks only car 1206; 1192-1196 stay not installed** (one retailer's
+  pre-order). `FM3_DLC_LICENSE_MASK=FFFFFFFF` (all packs, incl. Disc 2's) would unlock them: user's decision.
+
 ### ▶ 2026-12-03: release 0.45.2-beta (user: "Push, release, reply")
-- The #10 garage repair below, built the same way as 0.45.1 (`buildelease`, installer script with `-NoGameBuild
-  -BuildDir buildelease -NoLegacy`); GitHub pre-release v0.45.2-beta with setup exe, portable zip, updater patch zip
+- The #10 garage repair below, built the same way as 0.45.1 (`build\release`, installer script with `-NoGameBuild
+  -BuildDir build\release -NoLegacy`); GitHub pre-release v0.45.2-beta with setup exe, portable zip, updater patch zip
   (notes: `out/installer/dist/release-notes-0.45.2-beta.md`). Reply posted on #10 (buying a new car on the reporter's
   profile not tested here: asked them to report the next purchase).
 

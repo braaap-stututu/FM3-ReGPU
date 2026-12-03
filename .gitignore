@@ -37,3 +37,5 @@ config/fm3_rexenon_exp.toml
 /toolchain/
 # tools/get-sdl3.ps1: SDL 3 source, libusb and the built SDL3.dll (native controllers)
 /thirdparty/sdl3/
+# The user's own DLC package files (game content, never committed)
+/FM3 DLC/
