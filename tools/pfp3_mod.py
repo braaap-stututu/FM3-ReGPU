@@ -26,7 +26,8 @@ How the database is merged, per table (column layouts are the same in both games
 Content packs that clash with these rows at load keep the rows from this database (the merge fix in
 src/hooks/part_records.cpp), so your own DLC supplies the cars' models and PFP-3 their data.
 
-Left out on purpose: PFP-3's default.xex (another build of the game: its code changes can't be carried over this way),
+Left out on purpose: PFP-3's default.xex (the original FM3 0.0.0.4 with 5 file names renamed in its file-hash table so
+the edited files pass; the game does the same for any mod-replaced file: ModsUnhashReplacedFiles in imports_io.cpp),
 its TrackSettings.xml files (they switch shadows and specular off to work around Xenia bugs), the PhysicsSettings
 variants for higher frame rates (this port steps the game at any rate), the Xenia config and its DLC package copies.
 

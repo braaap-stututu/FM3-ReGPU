@@ -83,6 +83,8 @@ int main(int argc, char** argv)
         }
     }
     RuntimeInit(gameDir);
+    void ModsUnhashReplacedFiles(); // kernel/imports_io.cpp: hash-checked media files that a mod replaces
+    ModsUnhashReplacedFiles();
     ThreadSystemInit(g_title.tlsTemplate, g_title.tlsDataSize, g_title.tlsSlotCount);
 
     void StartThreadProfiler();

@@ -882,3 +882,63 @@ GUEST_EXPORT(FscSetCacheElementCount)
 {
     Return(ctx, X_STATUS_SUCCESS);
 }
+
+// Files the game checks against hashes kept in the executable (2026-12-03, from Project Forza Plus 3): FM3's .idata
+// section (0x82CF0000 in the UC's default.xex, about 8 KB; "00008000 0000001B" = 27 entries) lists media files by
+// path below Media (camera\camerasettings.ini, db\gamedb.slt, gametunablesettings\gametunablesettings.ini,
+// physics\physicssettings.ini, physics\pi.xml, profile schemas, string tables...) each with a 20-byte hash. PFP-3's
+// only code change was renaming the five entries for the files it edits (camerasettings -> bamerasettings, gamedb ->
+// potato, ...), so the game finds no hash for them and takes the edited files. The same is done here at load for
+// every listed file a mod replaces (<user>\mods\<mod>\game\Media\<path>): the entry's first letter becomes '~'.
+// Here the loader copies .idata only up to its section size (0x58E, src/loader.cpp), so in guest memory the table
+// ends after camera\camerasettings.ini and db\gamedb.slt: the later entries (physics, tunables, schemas...) are zeros
+// and those files are not checked at all in this port (on the console the whole page would be there).
+// FM3_KEEP_FILE_HASHES=1 = as the game.
+void ModsUnhashReplacedFiles()
+{
+    constexpr uint32_t kTable = 0x82CF0000, kSize = 0x10000; // to .XBLD at 0x82D00000 (the names run past .idata's 0x58E)
+    if (getenv("FM3_KEEP_FILE_HASHES") || getenv("FM3_NO_OVERLAY"))
+        return;
+    if (LoadBE32(kTable) != 0x8000 || LoadBE32(kTable + 4) != 27)
+    {
+        Log("mods: no file hash table at %08X (%08X %08X): hash checks left as they are", kTable, LoadBE32(kTable), LoadBE32(kTable + 4));
+        return;
+    }
+    std::error_code ec;
+    const fs::path mods = UserDir() / "mods";
+    if (!fs::is_directory(mods, ec))
+        return;
+    char* table = GuestPtr<char>(kTable);
+    for (const auto& d : fs::directory_iterator(mods, ec))
+    {
+        if (!d.is_directory(ec) || d.path().filename().string().find_first_of("_.") == 0)
+            continue;
+        fs::path media;
+        for (const auto& top : fs::directory_iterator(d.path() / "game", ec))
+            if (Lower(top.path().filename().string()) == "media")
+                media = top.path();
+        if (media.empty())
+            continue;
+        for (auto it = fs::recursive_directory_iterator(media, ec); it != fs::recursive_directory_iterator(); it.increment(ec))
+        {
+            if (!it->is_regular_file(ec))
+                continue;
+            std::string rel = Lower(fs::relative(it->path(), media, ec).string());
+            std::replace(rel.begin(), rel.end(), '/', '\\');
+            const std::string needle = rel + std::string(1, '\0');
+            for (const char* p = table; (p = static_cast<const char*>(memchr(p, rel[0], table + kSize - p))); p++)
+            {
+                if (p + needle.size() > table + kSize)
+                    break;
+                if (memcmp(p, needle.data(), needle.size()) != 0)
+                    continue;
+                if (p > table && p[-1] == '\\')
+                    continue; // the tail of a longer path (the byte before a name is binary: a length or hash byte)
+                *const_cast<char*>(p) = '~';
+                Log("mods: %s is replaced by %s: its hash check is off (%08X)", rel.c_str(), d.path().filename().string().c_str(),
+                    kTable + uint32_t(p - table));
+                break;
+            }
+        }
+    }
+}

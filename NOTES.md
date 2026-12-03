@@ -7,9 +7,16 @@
   install notes. Parts: `Main Game Changes` (a `default.xex` + Media files), `Game Mode DBs\<Normal|Hard|Sandbox|
   Vanilla> Mode\` (gamedb.slt, `DLC DBs\<pack>\...\<n>_merge.slt`, `Harder AI\gamedb.slt`, skip-intro saves), `Disc 2
   and DLCs\` (unpacked copies of Disc 2 and 13 marketplace packs, the edited merge databases inside).
-- **Its xex is the original FM3 (0.0.0.4, media 0CC8C158), not a patched UC xex**: different layout throughout, so
-  its code edits can't be diffed out without the vanilla original-release xex (not here). Most of its change list is
-  data anyway (DB, PhysicsSettings, GameTunableSettings); unknown whether e.g. a PI display cap needs code.
+- **Its xex is the original FM3 (0.0.0.4, media 0CC8C158), not a patched UC xex.** The user brought the original
+  disc (`Forza Motorsport 3 (USA) basegame Disc 1 (Play Disc).iso`, same media/version; xex extracted to
+  `out/fm3orig/`): **PFP-3's only xex change is 5 renamed names in the file-hash table** (.idata at 0x82CE0000 in
+  0.0.0.4: `camera\camerasettings.ini` -> `bamera...`, `db\gamedb.slt` -> `db\potato.slt`, `gametunablesettings.ini`
+  -> `lame...`, `physicssettings.ini` -> `fhysics...`, `pi.xml` -> `qi.xml`) so its edited files pass. No code
+  changes. Ported generically: `ModsUnhashReplacedFiles` (`src/kernel/imports_io.cpp`, called after RuntimeInit;
+  `FM3_KEEP_FILE_HASHES=1` = off) sets '~' on the table entry (UC: .idata 0x82CF0000, 27 entries) of every file a mod
+  replaces; log `mods: db\gamedb.slt is replaced by pfp3: its hash check is off`. Our loader copies .idata only to its
+  section size 0x58E, so in guest memory the table ends after camerasettings + gamedb (the rest is zeros: those files
+  were never checked here). Before this the modded database already loaded (when the check bites is unknown).
 - **Its database is the original game's (415 cars) against the UC's 510**; columns are identical (only CREATE TABLE
   whitespace differs). Its Normal-mode DLC DBs cover every one of the UC's 95 extra cars plus Stig's/Pre-Order/
   Community, so the extra packs in its folder aren't needed: the UC discs + the user's DLC have the models.
