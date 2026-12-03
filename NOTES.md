@@ -2,6 +2,18 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-03: release 0.46.0-beta (user: "push, release and reply please"); GitHub #11 answered
+- Everything since 0.45.2 (DLC tile + licence bits + overlapping-pack merges, mods/variants/Mods tab/profile flags,
+  PFP-3 install, AI at 60 Hz, Play at the top). Built as before (`build\release`, installer script `-NoGameBuild
+  -BuildDir build\release -NoLegacy`); the published self-contained launcher's `--install-pfp3` checked (SQLite loads).
+  Pre-release v0.46.0-beta with setup exe, portable zip, patch zip (notes `out/installer/dist/release-notes-0.46.0-beta.md`).
+- **#11 "Random massive fps drops"** (RTX 5080 16 GB, 9800X3D, 3440x1440, MSAA 4, **SSAA 2x**, CMAA 2, cap 97, vsync):
+  the 16 fps stretches are VRAM paging: the game's use reaches the driver budget (~12.4 of 12.5 GB; EDRAM surfaces
+  7.7 GB at 6880x2880 4x) and GPU time goes to a flat ~60 ms whatever the draws; back to normal when under budget. The
+  48.5 fps plateau = vsync halving (GPU 7-10 ms against 10.3). Replied: supersampling off / 1.5x, or MSAA 2x; close
+  GPU-heavy programs. Release notes' known issue reworded. Possible follow-up: the launcher could estimate VRAM for the
+  chosen resolution/MSAA/SSAA and warn.
+
 ### ▶ 2026-12-03: PFP-3 installs from the launcher (user: "Yes please, go ahead")
 - `launcher/FM3Launcher/PfpInstall.cs`: the C# form of `tools/pfp3_mod.py` (same rules), from the player's own PFP-3
   folder or .zip (a release folder one level inside works; .7z/.rar: extract first; checked by its "Game Mode DBs" and
