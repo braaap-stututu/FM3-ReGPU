@@ -6,7 +6,7 @@ let state = null
 let customFps = false // "Custom…" picked in the Max FPS list
 let nextId = 1
 const pending = new Map()
-const PAGES = ["play", "profiles", "graphics", "vr", "triple", "igpu", "wheel", "settings", "updates", "about"]
+const PAGES = ["play", "profiles", "mods", "graphics", "vr", "triple", "igpu", "wheel", "settings", "updates", "about"]
 // The speed presets: ReGPU's Hyper presets (session 43; settings.ini perf_preset; src/gpu_host.cpp ApplyPerfPreset), sharpest first.
 const DRAW_CUTS = " Also turns on the draw-cutting options: one tile, half-rate shadows, mirror and reflections, lower detail for distant cars."
 const PRESETS = [
