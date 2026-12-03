@@ -471,7 +471,13 @@
       <div class="panel-head"><h2>Mod modes</h2><button class="ghost small" data-open="mods" data-tip="Opens the mods folder.">Open folder</button></div>
       <p class="hint">Mods that come in several versions (Project Forza Plus 3's career modes): pick one, or Off for the plain game. Read when the game starts. A profile remembers the mods it was played with.</p>
       <div id="mods-list"></div>
-      <div class="empty" id="mods-none" hidden>No mod modes installed. Project Forza Plus 3: build it with tools/pfp3_mod.py (see the mods folder's _pfp3-info).</div>
+      <div class="empty" id="mods-none" hidden>No mod modes installed yet.</div>
+      <div class="hint" style="margin-top:14px">Project Forza Plus 3: download it from its authors, then install it from its folder or .zip. Your game files and DLC stay as they are; all four career modes are built, each with and without its Harder AI.</div>
+      <div class="buttons-row">
+        <button class="primary small" id="pfp3Folder" data-tip="Pick the Project Forza Plus 3 folder: the one with &quot;Game Mode DBs&quot; and &quot;Main Game Changes&quot; (or the folder holding it). Takes a few seconds; installing again replaces it.">Install Project Forza Plus 3…</button>
+        <button class="ghost small" id="pfp3Zip" data-tip="The same, straight from its .zip. A .7z or .rar: extract it first.">From .zip…</button>
+      </div>
+      <div class="status" id="pfp3-status"></div>
     </section>
     <section class="panel">
       <div class="panel-head"><h2>This profile</h2><span class="count" id="mods-profile-name"></span></div>

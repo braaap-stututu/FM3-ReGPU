@@ -49,6 +49,10 @@ SOFTWARE.
 - `thirdparty/openxr` (session 37, not in the repository; VR): the OpenXR SDK headers and `openxr_loader.dll` from
   KhronosGroup/OpenXR-SDK-Source release 1.1.65 (`openxr_loader_windows-1.1.65.zip`, x64), Copyright The Khronos Group
   Inc. and contributors; Apache License 2.0 (`thirdparty/openxr/LICENSE`). The loader DLL ships beside `fm3.exe`.
+- Launcher NuGet packages (2026-12-03, `launcher/FM3Launcher`, for installing Project Forza Plus 3: `PfpInstall.cs`):
+  Microsoft.Data.Sqlite 9.0.23 (MIT, .NET Foundation), SQLitePCLRaw 2.1.13 (`SQLitePCLRaw.core`, `.provider.e_sqlite3`,
+  `.batteries_v2`, Apache License 2.0, Eric Sink) and its native `e_sqlite3` library, built from SQLite (public domain);
+  shipped beside `FM3Launcher.exe`.
 - `thirdparty/sdl3` (2026-11-29, not in the repository; native PlayStation / Nintendo controllers, `src/input/pads.cpp`),
   fetched and built by `tools/get-sdl3.ps1`:
   - SDL 3.4.20 (libsdl-org/SDL, tag `release-3.4.20`), Copyright (C) 1997-2026 Sam Lantinga; zlib licence

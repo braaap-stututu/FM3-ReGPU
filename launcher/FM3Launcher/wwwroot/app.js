@@ -32,6 +32,7 @@ if (host) host.addEventListener("message", (e) => {
   if (m.event === "wheel") return typeof wheelEvent === "function" && wheelEvent(m.data) // wheel.js
   if (m.event === "disc2") return disc2Progress(m.data)
   if (m.event === "dlc") return dlcProgress(m.data)
+  if (m.event === "pfp3") { $("pfp3-status").className = "status"; $("pfp3-status").textContent = m.data.text; return }
   if (m.event === "disc1") return disc1Progress(m.data)
   if (m.event === "benchmark") return benchProgress(m.data)
   if (m.event === "update") return updateProgress(m.data)
@@ -663,6 +664,29 @@ function renderMods() {
     plain.append(row)
   }
 }
+let pfpBusy = false
+async function pfpInstall(cmd) {
+  if (pfpBusy) return toast("Still installing.")
+  pfpBusy = true
+  const st = $("pfp3-status")
+  try {
+    const r = await call(cmd)
+    if (r !== null) {
+      state = r
+      render()
+      st.className = "status done"
+      toast("Project Forza Plus 3 installed: pick a mode above.", true)
+    }
+  } catch (err) {
+    st.className = "status error"
+    st.textContent = err.message
+    toast(err.message)
+  } finally {
+    pfpBusy = false
+  }
+}
+$("pfp3Folder").onclick = () => pfpInstall("pfp3.folder")
+$("pfp3Zip").onclick = () => pfpInstall("pfp3.zip")
 $("mods-match").onclick = () => guarded(async () => {
   state = await call("mods.match")
   render()

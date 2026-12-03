@@ -156,6 +156,25 @@ public sealed class Bridge
             case "mods.choose":
                 Mods.Choose(a?["group"]?.GetValue<string>() ?? "", a?["variant"]?.GetValue<string>() ?? "off");
                 return State();
+            // Project Forza Plus 3 from the player's copy of its release (PfpInstall.cs); progress as "pfp3" events.
+            case "pfp3.folder":
+            case "pfp3.zip":
+                {
+                    string? source;
+                    if (cmd == "pfp3.zip")
+                    {
+                        var files = await _window.PickFile("Choose the Project Forza Plus 3 .zip", [("Zip", ["*.zip"]), ("All files", ["*.*"])]);
+                        source = files is { Length: > 0 } ? files[0] : null;
+                    }
+                    else
+                    {
+                        var dirs = await _window.PickFolder("Choose the Project Forza Plus 3 folder (the one with \"Game Mode DBs\" and \"Main Game Changes\")", null);
+                        source = dirs is { Length: > 0 } ? dirs[0] : null;
+                    }
+                    if (source is null) return null;
+                    await Task.Run(() => PfpInstall.Install(source, line => Post(new { @event = "pfp3", data = new { text = line } })));
+                    return State();
+                }
             case "mods.toggle":
                 Mods.Toggle(a?["name"]?.GetValue<string>() ?? "", a?["on"]?.GetValue<bool>() ?? false);
                 return State();

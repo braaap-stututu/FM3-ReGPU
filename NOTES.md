@@ -2,6 +2,18 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-03: PFP-3 installs from the launcher (user: "Yes please, go ahead")
+- `launcher/FM3Launcher/PfpInstall.cs`: the C# form of `tools/pfp3_mod.py` (same rules), from the player's own PFP-3
+  folder or .zip (a release folder one level inside works; .7z/.rar: extract first; checked by its "Game Mode DBs" and
+  "Main Game Changes" folders; the game's own `Media\DB\gamedb.slt` from the game folder). Mods tab: **Install Project
+  Forza Plus 3…** / **From .zip…** (`pfp3.folder` / `pfp3.zip`, progress events `pfp3`); `FM3Launcher --install-pfp3
+  <folder|zip>` without the window. Needs **Microsoft.Data.Sqlite 9.0.23** (NuGet, user's OK; 11.x is .NET 10 only) +
+  SQLitePCLRaw 2.1.13 / native `e_sqlite3.dll` (published with the launcher; NOTICE.md). 8 variants in ~4.5 s.
+- Checked: all 8 databases identical to the Python script's row for row (177 tables each), settings files identical;
+  .zip install identical; a wrong folder gives "That isn't the Project Forza Plus 3 release...". The install buttons
+  were not clicked in the launcher window. We never ship PFP-3 or its data: each player installs their own copy.
+- `out/user/mods`: PFP-3 installed (all 8 variants, by the script; no mode chosen).
+
 ### ▶ 2026-12-03: Mods tab, mod flags on profiles, Ready at the top of the Play tab
 - **Game** (`ProfileModFlags`, `src/kernel/imports_io.cpp`, called in `RuntimeInit` once the profile folder is known):
   a profile played with a mod variant on gets `<profile>\mods.ini`: `pfp3=<variant>`, `pfp3.how=started` (no save

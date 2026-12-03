@@ -52,6 +52,23 @@ internal static class Program
                 return 1;
             }
         }
+        // --install-pfp3 <Project Forza Plus 3 folder or .zip>: builds its career modes as mods (PfpInstall.cs) without the window.
+        var pf = Array.IndexOf(args, "--install-pfp3");
+        if (pf >= 0)
+        {
+            if (OperatingSystem.IsWindows() && GetStdHandle(-11) == IntPtr.Zero) AttachConsole(-1);
+            try
+            {
+                if (pf + 1 >= args.Length) throw new ArgumentException("Usage: FM3Launcher --install-pfp3 <Project Forza Plus 3 folder or .zip>");
+                PfpInstall.Install(args[pf + 1], Console.WriteLine);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Error: " + ex.Message);
+                return 1;
+            }
+        }
         // --install-disc1 <Disc 1 .iso> [folder]: extracts Disc 1 into the game folder next to the launcher (or the
         // folder given) without the window.
         var d1 = Array.IndexOf(args, "--install-disc1");
