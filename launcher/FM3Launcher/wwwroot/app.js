@@ -360,6 +360,7 @@ function render() {
   renderTile()
   renderDisc2()
   renderDlc()
+  renderMods()
   if (window.tripleRender) tripleRender() // the Triple screens page (triple.js)
 
   // settings page
@@ -579,6 +580,42 @@ async function dlcInstall(cmd) {
   }
 }
 $("dlcFolder").onclick = () => dlcInstall("dlc.folder")
+// ---- Mods (Mods.cs): one choice per mod group (settings.ini mod_<group>=<variant>)
+
+function renderMods() {
+  const groups = state.mods || []
+  $("mods-panel").hidden = groups.length === 0
+  const list = $("mods-list")
+  list.textContent = ""
+  for (const g of groups) {
+    const label = document.createElement("label")
+    label.className = "field"
+    label.dataset.tip = g.description || g.title
+    const span = document.createElement("span")
+    span.textContent = g.title
+    const select = document.createElement("select")
+    const off = new Option("Off", "off")
+    select.add(off)
+    for (const v of g.variants) select.add(new Option(v.name, v.value))
+    select.value = g.variants.some((v) => v.value === g.chosen) ? g.chosen : "off"
+    label.append(span, select)
+    const hint = document.createElement("div")
+    hint.className = "hint"
+    const describe = () => {
+      const v = g.variants.find((x) => x.value === select.value)
+      hint.textContent = v ? v.description : "Not used."
+    }
+    describe()
+    select.onchange = () => guarded(async () => {
+      state = await call("mods.choose", { group: g.id, variant: select.value })
+      render()
+      toast(select.value === "off" ? `${g.title}: off` : `${g.title}: ${select.options[select.selectedIndex].text}`, true)
+    })
+    select.addEventListener("change", describe)
+    list.append(label, hint)
+  }
+}
+
 $("dlcFile").onclick = () => dlcInstall("dlc.file")
 
 $("gameReset").onclick =() => guarded(async () => { state = await call("game.reset"); render() })

@@ -5,8 +5,8 @@ files. This port runs the Ultimate Collection (0.0.0.8), whose game database has
 the UC put on its discs) and Disc 2's packs. So the mod's gamedb.slt can't simply replace ours. Instead this script
 builds a database = ours with PFP-3's data on top, and writes it with PFP-3's settings files as a mod folder:
 
-    <user>/mods/<name>/game/Media/DB/gamedb.slt      (the merged database)
-    <user>/mods/<name>/game/Media/{Audio,Effects,GameTunableSettings,Physics}/...   (PFP-3's files, as shipped)
+    <user>/mods/pfp3@<variant>/game/Media/DB/gamedb.slt      (the merged database)
+    <user>/mods/pfp3@<variant>/game/Media/{Audio,Effects,GameTunableSettings,Physics}/...   (PFP-3's files, as shipped)
 
 The game opens these in place of the disc's (src/kernel/imports_io.cpp, "mods:" in the log); no game file changes.
 
@@ -31,8 +31,13 @@ the edited files pass; the game does the same for any mod-replaced file: ModsUnh
 its TrackSettings.xml files (they switch shadows and specular off to work around Xenia bugs), the PhysicsSettings
 variants for higher frame rates (this port steps the game at any rate), the Xenia config and its DLC package copies.
 
-    python -I tools/pfp3_mod.py "<PFP-3 folder>" --game "<game folder>" --user out/user [--mode normal|hard|sandbox|vanilla]
-                                [--harder-ai] [--name pfp3] [--report]
+    python -I tools/pfp3_mod.py "<PFP-3 folder>" --game "<game folder>" --user out/user [--mode all|normal|hard|sandbox|vanilla]
+                                [--harder-ai] [--report]
+
+Every mode is built by default, each with and without its Harder AI database, as variants of one mod group:
+<user>/mods/pfp3@normal, pfp3@normal-harder-ai, pfp3@hard, ... The game uses only the one settings.ini mod_pfp3=<variant>
+(or FM3_MOD_PFP3) names; none when it is unset or off (src/kernel/imports_io.cpp ModFolderActive; launcher: Mods).
+PFP-3's own text files are copied to <user>/mods/_pfp3-info.
 """
 import argparse
 import os
@@ -84,24 +89,73 @@ def main():
     ap.add_argument("pfp", help="the Project Forza Plus 3 folder")
     ap.add_argument("--game", required=True, help="the game folder (Disc 1: default.xex, Media)")
     ap.add_argument("--user", required=True, help="the user folder (mods are written to <user>/mods)")
-    ap.add_argument("--mode", default="normal", choices=sorted(MODES))
-    ap.add_argument("--harder-ai", action="store_true", help="the mode's optional Harder AI database")
-    ap.add_argument("--name", default="pfp3", help="mod folder name (default pfp3)")
+    ap.add_argument("--mode", default="all", choices=sorted(MODES) + ["all"], help="one mode, or all (default)")
+    ap.add_argument("--harder-ai", action="store_true", help="with --mode: the mode's optional Harder AI database")
     ap.add_argument("--report", action="store_true", help="print what each table got")
     a = ap.parse_args()
+    variants = [(m, h) for m in MODES for h in (False, True)] if a.mode == "all" else [(a.mode, a.harder_ai)]
+    mods = os.path.join(a.user, "mods")
+    os.makedirs(mods, exist_ok=True)
+    if os.path.isdir(os.path.join(mods, "pfp3")):  # the single folder of the first version
+        shutil.rmtree(os.path.join(mods, "pfp3"))
+    for mode, harder in variants:
+        build(a, mode, harder, VARIANT_FOLDER(mode, harder))
+    docs = find(a.pfp, "Install Instructions and Other Info")
+    if docs:  # PFP-3's own text files, for reading ('_': never loaded as a mod)
+        dest = os.path.join(mods, "_pfp3-info")
+        os.makedirs(dest, exist_ok=True)
+        for f in os.listdir(docs):
+            if f.lower().endswith(".txt"):
+                shutil.copyfile(os.path.join(docs, f), os.path.join(dest, f))
+        fps = find(a.pfp, "Main Game Changes", "PhysicsSettings.ini for higher FPS")
+        if fps:
+            for f in os.listdir(fps):
+                if f.lower().endswith(".txt"):
+                    shutil.copyfile(os.path.join(fps, f), os.path.join(dest, "Physics - " + f))
+        with open(os.path.join(dest, "README - in this port.txt"), "w", encoding="utf-8") as f:
+            f.write(PORT_NOTES)
+    print("Choose a mode with settings.ini mod_pfp3=<normal|hard|sandbox|vanilla>[-harder-ai] (or FM3_MOD_PFP3), off = none.")
 
+
+PORT_NOTES = """Project Forza Plus 3 in FM3-ReGPU (written by tools/pfp3_mod.py)
+
+The other files here are PFP-3's own notes, made for Xenia. In this port:
+
+- Installing: nothing to replace. The mod is built from the PFP-3 release folder into mods\\pfp3@<mode> folders; the game
+  files, its default.xex and your DLC stay as they are. PFP-3's default.xex only renamed five entries of the game's
+  file-hash table so its edited files load; this port does that by itself for any file a mod replaces.
+- Switching career modes: the launcher's Play tab, Mods (or settings.ini mod_pfp3=normal | hard | sandbox | vanilla,
+  each also with -harder-ai; off = the plain game). PFP-3 suggests a new profile per mode, and so do we.
+- DLC: not needed from PFP-3's folder. Its car data for every DLC car is in the mod's database; the cars' models come from
+  your own Disc 2 and DLC packs, installed with the launcher.
+- Higher frame rates (Physics - If you do not see your fps here.txt): not needed. PFP-3 raised CarPhysicsUpdateHz with the
+  frame rate so the AI kept cornering properly; this port runs the AI 60 times a second at any frame rate instead
+  (FM3_AI_HZ, the fix the FM2 port found), with PFP-3's own physics rate.
+- Camera field of view (Instructions - Changing Camera FOV.txt): put your edited copy of Media\\Camera\\CameraSettings.ini
+  in a mod folder of its own, mods\\my-fov\\game\\Media\\Camera\\CameraSettings.ini, instead of editing the game files.
+- Best visual quality / Xenia config: don't apply. The shadows PFP-3 switched off for Xenia are left on here (its
+  TrackSettings.xml files are not used).
+- Not included: the skip-intro saves.
+"""
+
+
+def VARIANT_FOLDER(mode, harder):
+    return "pfp3@" + mode + ("-harder-ai" if harder else "")
+
+
+def build(a, mode, harder_ai, name):
     base_db = find(a.game, "Media", "DB", "gamedb.slt")
-    mode_dir = find(a.pfp, "Game Mode DBs", MODES[a.mode])
+    mode_dir = find(a.pfp, "Game Mode DBs", MODES[mode])
     changes = find(a.pfp, "Main Game Changes", "Media")
     if not base_db or not mode_dir or not changes:
-        sys.exit("Not found: the game's Media/DB/gamedb.slt, the PFP-3 folder's 'Game Mode DBs/%s' or 'Main Game Changes/Media'." % MODES[a.mode])
-    pfp_db = find(mode_dir, "Harder AI", "gamedb.slt") if a.harder_ai else find(mode_dir, "gamedb.slt")
+        sys.exit("Not found: the game's Media/DB/gamedb.slt, the PFP-3 folder's 'Game Mode DBs/%s' or 'Main Game Changes/Media'." % MODES[mode])
+    pfp_db = find(mode_dir, "Harder AI", "gamedb.slt") if harder_ai else find(mode_dir, "gamedb.slt")
     if not pfp_db:
         sys.exit("No gamedb.slt for that mode in the PFP-3 folder.")
 
-    out_root = os.path.join(a.user, "mods", a.name, "game")
+    out_root = os.path.join(a.user, "mods", name, "game")
     out_media = os.path.join(out_root, "Media")
-    tmp = os.path.join(a.user, "mods", "." + a.name + ".building.slt")  # '.' = not loaded while it is built
+    tmp = os.path.join(a.user, "mods", "." + name + ".building.slt")  # '.' = not loaded while it is built
     os.makedirs(os.path.dirname(tmp), exist_ok=True)
     shutil.copyfile(base_db, tmp)
 
@@ -203,11 +257,11 @@ def main():
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 shutil.copyfile(os.path.join(dirpath, f), dest)
                 copied += 1
-    with open(os.path.join(a.user, "mods", a.name, "README.txt"), "w", encoding="utf-8") as f:
-        f.write(f"Project Forza Plus 3, {MODES[a.mode]}{' with Harder AI' if a.harder_ai else ''}, built by tools/pfp3_mod.py.\n"
-                f"Rename this folder to start with '_' to switch the mod off. Rebuild it to change the mode.\n")
-    print(f"PFP-3 {MODES[a.mode]}{' (Harder AI)' if a.harder_ai else ''}: {changed} tables changed, "
-          f"{len(dlcs)} DLC databases, {len(pf_cars)} cars, {copied} settings files -> {os.path.join(a.user, 'mods', a.name)}")
+    with open(os.path.join(a.user, "mods", name, "README.txt"), "w", encoding="utf-8") as f:
+        f.write(f"Project Forza Plus 3, {MODES[mode]}{' with Harder AI' if harder_ai else ''}, built by tools/pfp3_mod.py.\n"
+                f"Used when settings.ini has mod_pfp3={name.split('@')[1]} (launcher: Mods). PFP-3's own notes: ../_pfp3-info\n")
+    print(f"PFP-3 {MODES[mode]}{' (Harder AI)' if harder_ai else ''}: {changed} tables changed, "
+          f"{len(dlcs)} DLC databases, {len(pf_cars)} cars, {copied} settings files -> {os.path.join(a.user, 'mods', name)}")
 
 
 if __name__ == "__main__":

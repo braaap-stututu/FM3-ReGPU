@@ -16,6 +16,7 @@
 #include "kernel/runtime.h"
 #include "live_switch.h"
 #include "loader.h"
+#include "settings.h"
 #include "kernel/vfs.h"
 
 void LiveTrackFileOpened(const char* guest); // src/hooks/live_camera.cpp
@@ -60,6 +61,26 @@ std::string Lower(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(tolower(c)); });
     return s;
+}
+
+// Whether a mod folder in <user>\mods is used (2026-12-03): not when its name starts with '_' or '.'. A folder named
+// <group>@<variant> is one of a group's variants: only the variant chosen by FM3_MOD_<GROUP> (upper case, other
+// characters '_'), or settings.ini mod_<group>=<variant>, is used; none when unset or "off". Project Forza Plus 3's
+// modes are such a group (tools/pfp3_mod.py: pfp3@normal, pfp3@hard-harder-ai, ...; launcher Mods tab).
+bool ModFolderActive(const std::string& name)
+{
+    if (name.empty() || name[0] == '_' || name[0] == '.')
+        return false;
+    const size_t at = name.find('@');
+    if (at == std::string::npos)
+        return true;
+    const std::string group = name.substr(0, at), variant = Lower(name.substr(at + 1));
+    std::string env = "FM3_MOD_";
+    for (char c : group)
+        env += isalnum(uint8_t(c)) ? char(toupper(uint8_t(c))) : '_';
+    const char* v = getenv(env.c_str());
+    const std::string chosen = Lower(v ? std::string(v) : GetSettings().Extra(("mod_" + Lower(group)).c_str()));
+    return !chosen.empty() && chosen != "off" && chosen == variant;
 }
 
 std::string StripPrefix(std::string path)
@@ -237,7 +258,7 @@ bool VfsResolve(std::string guest, fs::path& host, bool* readOnly)
         {
             std::vector<fs::path> dirs;
             for (const auto& d : fs::directory_iterator(mods, ec))
-                if (d.is_directory(ec) && d.path().filename().string().find_first_of("_.") != 0)
+                if (d.is_directory(ec) && ModFolderActive(d.path().filename().string()))
                     dirs.push_back(d.path());
             std::sort(dirs.begin(), dirs.end());
             for (const fs::path& d : dirs)
@@ -911,7 +932,7 @@ void ModsUnhashReplacedFiles()
     char* table = GuestPtr<char>(kTable);
     for (const auto& d : fs::directory_iterator(mods, ec))
     {
-        if (!d.is_directory(ec) || d.path().filename().string().find_first_of("_.") == 0)
+        if (!d.is_directory(ec) || !ModFolderActive(d.path().filename().string()))
             continue;
         fs::path media;
         for (const auto& top : fs::directory_iterator(d.path() / "game", ec))

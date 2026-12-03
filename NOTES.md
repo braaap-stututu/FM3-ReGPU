@@ -2,6 +2,28 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-03: PFP-3 modes as switches, AI at 60 updates a second (FM2's fix), PFP-3's notes
+- **Mod variant groups** (`ModFolderActive`, `src/kernel/imports_io.cpp`): a mods folder `<group>@<variant>` is used
+  only when settings.ini `mod_<group>=<variant>` (or `FM3_MOD_<GROUP>`) names it; unset/off = none. `pfp3_mod.py` now
+  builds all 8 by default (`pfp3@normal|hard|sandbox|vanilla[-harder-ai]`, 62 MB, seconds), PFP-3's text files +
+  `README - in this port.txt` (what applies here: modes, FOV as a CameraSettings.ini mod, no fps physics, no Xenia
+  config) into `mods\_pfp3-info`. Launcher: Play tab **Mods** panel (`Mods.cs`, `mods.choose`; a dropdown per group,
+  PFP-3's modes named and described from its change list; hidden when no group). Not seen in the launcher window yet.
+  Checked in game (test folder): `mod_pfp3=sandbox` loads only `pfp3@sandbox` (upgrades max price 1), hash check off.
+- **PFP-3's "fps physics"**: only `CarPhysicsUpdateHz` = fps x 5.79 (359 at its 62 fps; variants 100/120/144/165) "so
+  that the AI can still corner properly". The user: AI trouble at high fps is real, and the FM2 port fixed it
+  (zer0ducksgiven/Forza-Motorsport-2-ReGPU aea8d1908 "AI updates at 60 Hz", research doc ai-framerate.md: the AI
+  counts updates, not time: contact accumulators -> crash recovery, state timers, passing patience, brake ramp).
+  **Ported: `src/hooks/ai_cadence.cpp`** (default 60 Hz; `FM3_AI_HZ=0` or live `FM3_AI_EVERY_FRAME=1` = every frame).
+  FM3 addresses found by FM2's shape: AI system update `sub_822114C0(system, &{double race time; float dt}, flag)`
+  from `sub_821F51C8`; system singleton 0x82C21124 (vtable 0x8210AA64; count +16, cars +28, stagger +12); CAICar
+  (2448 bytes, vtable 0x82001470; slot 1 copies a 192-byte block to +2080; `sub_822145B0` = contact accumulators
+  +2324..2336 gated by flags +2184..2187); latched event bytes +2184..2199; requests +2360..2366 (cleared by
+  `sub_82215AD0`). FM2's other event bytes (0x878..0x87C) not identified in FM3: not latched. Checked: 144 fps AI
+  race logs `600 AI updates over 1437 frames (8 cars)`. AI races (benchmark route, AI driving the player, Data Out
+  distance) 60 / 144 off / 144 on: 2166 / 2202 / 2246 m at 100 s, one run each: no clear difference at 144 (FM2 saw
+  it mostly at 240-360; not measured at 360 to spare the user's PC). Runner `out/pfp3/fps/run.ps1`.
+
 ### ▶ 2026-12-03: Project Forza Plus 3 as a mod (`tools/pfp3_mod.py`, no game files changed)
 - The user's copy is in `Project Forza Plus 3\` (gitignored, 9.4 GB: their Xenia release). Its docs were plain
   install notes. Parts: `Main Game Changes` (a `default.xex` + Media files), `Game Mode DBs\<Normal|Hard|Sandbox|

@@ -152,6 +152,10 @@ public sealed class Bridge
                     await Task.Run(() => Disc2.Install(source, line => Post(new { @event = "dlc", data = new { text = line } })));
                     return State();
                 }
+            // Mod groups (Mods.cs): settings.ini mod_<group>=<variant>, "off" = none.
+            case "mods.choose":
+                Mods.Choose(a?["group"]?.GetValue<string>() ?? "", a?["variant"]?.GetValue<string>() ?? "off");
+                return State();
             case "launch":
                 if (a?["settings"].Deserialize<GameSettings>(Json) is { } toSave) SaveFromPage(toSave);
                 // (The Play tab, or the VR / Triple screens tab's own Play button.)
@@ -180,6 +184,7 @@ public sealed class Bridge
                         "install" => Paths.Root,
                         "game" => Paths.GameDir,
                         "dlc" => Directory.CreateDirectory(Disc2.Dir).FullName,
+                        "mods" => Directory.CreateDirectory(Mods.Dir).FullName,
                         "log" => Directory.CreateDirectory(Path.GetDirectoryName(Paths.Log)!).FullName,
                         "bench" => Directory.CreateDirectory(Benchmark.Dir).FullName,
                         _ => throw new ArgumentException("Unknown folder."),
@@ -356,6 +361,7 @@ public sealed class Bridge
             shaders = ShaderCache.Get(),
             disc2 = Disc2.Status(),
             dlc = Disc2.Extras(),
+            mods = Mods.List(),
             linux = Platform.Linux ? new
             {
                 runners = Runner.Choices().Select(c => new { value = c.Value, name = c.Name, available = c.Available }),
