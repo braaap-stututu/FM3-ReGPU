@@ -1076,7 +1076,16 @@ GUEST_EXPORT(XamContentCreateEx)
     if (shared)
         if (std::ifstream in(DlcDir() / (fileName + ".license")); in)
             in >> std::hex >> licenseMask;
-    // FM3_DLC_LICENSE_MASK=<hex> (e.g. FFFFFFFF, as hl360 grants): overrides the packages' own masks (Disc 2's are 0).
+    // Every licence bit by default (2026-12-03, user's decision; hl360 and the FM2 port grant all bits too): a
+    // downloaded pack's own mask is the offer it was bought with, and the game runs Media\LicenseMasks\<bit>.sql per
+    // bit to unlock that bit's cars (the Pre-Order Car Pack's 0x20 = one retailer's car of six). Disc 2's packs have no
+    // such scripts (their mask is 0). FM3_DLC_OWN_LICENSE=1 = the packages' own masks; FM3_DLC_LICENSE_MASK=<hex> = that.
+    if (shared)
+    {
+        const char* own = getenv("FM3_DLC_OWN_LICENSE");
+        if (!own || !*own || !strcmp(own, "0"))
+            licenseMask = 0xFFFFFFFFu;
+    }
     if (const char* v = getenv("FM3_DLC_LICENSE_MASK"); shared && v)
         licenseMask = uint32_t(strtoul(v, nullptr, 16));
     StoreIfNonNull(ctx.r8.u32, licenseMask);

@@ -302,3 +302,43 @@ PPC_FUNC(sub_8227E2F0)
     if (fixed)
         ctx.r3.u64 = fixed;
 }
+
+// Content packs whose database merges overlap (2026-12-03): a pack's media/db/patch/<n>_merge.slt is merged into the
+// game's database table by table (sub_8277BB18, vtable[9] of the connection: "INSERT INTO <t> SELECT * FROM filedb.<t>
+// EXCEPT SELECT * FROM <t>"), one statement per table. Identical rows are skipped, but a row whose key an earlier pack
+// already added with other values fails the whole statement, so the table's new rows are lost with it: the Stig's
+// Garage and Forza Ultimate Car Pack re-adds 7 cars of Disc 2's Forza Ultimate Car Pack 3 (with small differences),
+// and the Mercedes SLS AMG, Lexus LFA and Koenigsegg CCX never reached Data_Car (or most other tables). These
+// statements run as INSERT OR IGNORE instead: the same when nothing clashes; on a clash the earlier pack's rows stay as
+// they are and only the missing rows are added (logged). The statement's result object is returned either way, so the
+// failure can't be seen from it. Profile tables (Profile<n>_...) are left alone. FM3_NO_MERGE_FIX=1 = as the game.
+PPC_FUNC_IMPL(__imp__sub_8277FA90);
+PPC_FUNC(sub_8277FA90) // the connection's vtable[13]: r3 = result out, r4 = connection, r5 = the SQL text
+{
+    static LiveSwitch off("FM3_NO_MERGE_FIX");
+    static const char kHead[] = "INSERT INTO ", kFrom[] = " SELECT * FROM filedb.";
+    const char* sql = ctx.r5.u32 ? GuestPtr<char>(ctx.r5.u32) : "";
+    const char* table = sql + sizeof(kHead) - 1;
+    if (off || !ctx.r3.u32 || strncmp(sql, kHead, sizeof(kHead) - 1) || !strstr(sql, kFrom) || !strncmp(table, "Profile", 7) ||
+        !strncmp(table, "[Profile", 8) || strlen(sql) > 900)
+    {
+        __imp__sub_8277FA90(ctx, base);
+        return;
+    }
+    const std::string name(table, strcspn(table, " "));
+    const std::string retry = std::string("INSERT OR IGNORE INTO ") + table;
+    const uint32_t sp = ctx.r1.u32, conn = ctx.r4.u32;
+    const uint32_t copy = (sp - 4096 - 1024) & ~15u;
+    memcpy(GuestPtr<char>(copy), retry.c_str(), retry.size() + 1);
+    ctx.r1.u64 = (copy - 256) & ~15u;
+    ctx.r5.u64 = copy;
+    __imp__sub_8277FA90(ctx, base);
+    ctx.r1.u64 = sp;
+    // Rows of the pack that are still not in the table: clashes, where the earlier pack's row was kept.
+    const PPCContext saved = ctx;
+    int32_t rows = -1;
+    const std::string kept = RunSql(ctx, conn, "SELECT count(*) AS v FROM (SELECT * FROM filedb." + name + " EXCEPT SELECT * FROM " + name + ")", rows);
+    ctx = saved;
+    if (rows > 0 && kept != "0" && !kept.empty())
+        Log("content: merge into %s: %s row(s) clash with rows an earlier pack added (kept those, added the rest)", name.c_str(), kept.c_str());
+}

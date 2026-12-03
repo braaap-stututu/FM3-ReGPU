@@ -12,10 +12,20 @@
   `dlc.folder` / `dlc.file`, progress events `dlc`; `--install-disc2 <folder>` installs them too. Not seen in the
   launcher window yet (installed with the command line).
 - Installed into `out\user\dlc`. Test boot (out/user-issues, Baseline copy): the packs' `media/db/patch` merges
-  unpack, and Data_Car has VIP 10/10, Community 10/10, Pre-Order 6/6 and Stig's 7/10 rows (1202, 1260, 1275 are
-  "purchased" flags for cars of packs not in the set: no rows, harmless). The packs' `Media/LicenseMasks/<bit>.sql`
-  run per mask bit: **Pre-Order mask 0x20 unlocks only car 1206; 1192-1196 stay not installed** (one retailer's
-  pre-order). `FM3_DLC_LICENSE_MASK=FFFFFFFF` (all packs, incl. Disc 2's) would unlock them: user's decision.
+  unpack, and Data_Car had VIP 10/10, Community 10/10, Pre-Order 6/6 and Stig's 7/10 rows, Pre-Order 1 of 6 unlocked.
+- **Pre-Order: every licence bit granted by default** (user: "unlock all"; `src/kernel/imports_xam.cpp`): the packs'
+  `Media/LicenseMasks/<bit>.sql` run per granted bit, and the pack's own mask 0x20 unlocked only car 1206 (one
+  retailer's pre-order). hl360 and FM2 grant all bits too; Disc 2's packs have no per-bit scripts (an empty
+  `LicenseMasks` file). `FM3_DLC_OWN_LICENSE=1` = the packages' own masks; `FM3_DLC_LICENSE_MASK=<hex>` still wins.
+- **Stig's missing three (Mercedes SLS AMG 1202, Lexus LFA 1260, Koenigsegg CCX 1275) fixed** (`part_records.cpp`,
+  hook on the connection's statement call `sub_8277FA90` = vtable[13]; `FM3_NO_MERGE_FIX=1` = off): the pack merge
+  `sub_8277BB18` (vtable[9]) runs `INSERT INTO <t> SELECT * FROM filedb.<t> EXCEPT SELECT * FROM <t>` per table;
+  identical rows are skipped, but a same-key row with other values fails the whole table. The Stig pack re-adds 7
+  cars of Disc 2's Ultimate Pack 3 (4064_merge) with small differences, so its Data_Car (and ~60 other tables) never
+  merged. Pack merges now run as INSERT OR IGNORE (earlier rows kept, missing rows added; the result object is
+  non-null even on failure, so failure can't be seen and the statement is always rewritten), and clashes are logged
+  (`content: merge into ...`: 7 tables, mostly Disc 2 packs re-adding base-game cars). Data_Car 526 -> 529 rows =
+  exactly the three; all 9 (Pre-Order 6 + the three) installed and purchased; main menu reached. Not driven yet.
 
 ### ▶ 2026-12-03: release 0.45.2-beta (user: "Push, release, reply")
 - The #10 garage repair below, built the same way as 0.45.1 (`build\release`, installer script with `-NoGameBuild
