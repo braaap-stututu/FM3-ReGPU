@@ -39,3 +39,5 @@ config/fm3_rexenon_exp.toml
 /thirdparty/sdl3/
 # The user's own DLC package files (game content, never committed)
 /FM3 DLC/
+# The user's Project Forza Plus 3 release folder (third-party mod + game content, never committed)
+/Project Forza Plus 3/

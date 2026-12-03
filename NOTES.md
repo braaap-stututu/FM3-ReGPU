@@ -2,6 +2,27 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-03: Project Forza Plus 3 as a mod (`tools/pfp3_mod.py`, no game files changed)
+- The user's copy is in `Project Forza Plus 3\` (gitignored, 9.4 GB: their Xenia release). Its docs were plain
+  install notes. Parts: `Main Game Changes` (a `default.xex` + Media files), `Game Mode DBs\<Normal|Hard|Sandbox|
+  Vanilla> Mode\` (gamedb.slt, `DLC DBs\<pack>\...\<n>_merge.slt`, `Harder AI\gamedb.slt`, skip-intro saves), `Disc 2
+  and DLCs\` (unpacked copies of Disc 2 and 13 marketplace packs, the edited merge databases inside).
+- **Its xex is the original FM3 (0.0.0.4, media 0CC8C158), not a patched UC xex**: different layout throughout, so
+  its code edits can't be diffed out without the vanilla original-release xex (not here). Most of its change list is
+  data anyway (DB, PhysicsSettings, GameTunableSettings); unknown whether e.g. a PI display cap needs code.
+- **Its database is the original game's (415 cars) against the UC's 510**; columns are identical (only CREATE TABLE
+  whitespace differs). Its Normal-mode DLC DBs cover every one of the UC's 95 extra cars plus Stig's/Pre-Order/
+  Community, so the extra packs in its folder aren't needed: the UC discs + the user's DLC have the models.
+- `python -I tools/pfp3_mod.py "<PFP folder>" --game <disc1> --user <user> [--mode normal|hard|sandbox|vanilla]
+  [--harder-ai] [--report]` writes `<user>\mods\pfp3\game\Media\DB\gamedb.slt` (ours with PFP-3's rows merged in:
+  per table by car, engine, track or key, PFP-3 owns rewards/event entrants/backfire levels; rules in the script's
+  docstring) + PFP-3's Audio/Effects/GameTunableSettings/Physics files, loaded by the loose-file mod system. Left out:
+  its xex, its TrackSettings.xml (shadows/specular off for Xenia), the high-fps PhysicsSettings variants, its pack copies.
+  Pack merges at load clash with its rows and keep them (the merge fix below).
+- Built Normal mode into `out\user-issues\mods\pfp3` (test folder only; **not in `out\user`**): boot loads the
+  database and 5 settings files (`mods:` lines), 529 cars, classes to 1100 PI, no driver-level rewards, menu car
+  showcase reached. Not raced; a new profile is what PFP-3 expects (new starter cars).
+
 ### ▶ 2026-12-03: downloaded DLC packs (not on Disc 2) installable from the launcher
 - The user's four marketplace packs (`FM3 DLC\<pack>\Content\0000000000000000\4D53084D\00000002\<42-char name>`,
   gitignored): Pre-Order Car Pack (licence mask 0x20), VIP Car Pack (0x2), Community Pack (0xFF), Stig's Garage and
