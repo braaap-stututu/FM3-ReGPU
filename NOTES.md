@@ -2,6 +2,10 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-03: release 0.46.1-beta (user: "push it and release it")
+- 0.46.0 + the video memory estimate below. Same build steps; pre-release v0.46.1-beta with setup exe, portable zip,
+  patch zip (notes `out/installer/dist/release-notes-0.46.1-beta.md`). No issue reply this time.
+
 ### ▶ 2026-12-03: video memory estimate on the Graphics tab (follow-up to #11, user: "Yes, add it")
 - `vramEstimateMb` / `renderVram` (`launcher/FM3Launcher/wwwroot/app.js`), a line under Supersampling: about 3.5 GB +
   120 bytes per rendered sample (render size as fm3.exe's `RenderSize`/`SceneScale`: forced aspect, supersampling or
