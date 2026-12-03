@@ -212,6 +212,10 @@ bool ProfileRebuild(PPCContext& ctx, uint8_t* base, uint32_t profile)
     const std::string exists = Sql(ctx, "SELECT count(*) AS v FROM Data_Car WHERE Id = " + std::to_string(starter), rows);
     const std::string before = Sql(ctx, "SELECT count(*) AS v FROM Profile0_Career_Garage", rows);
     uint32_t id = 0;
+    // Upgrades left behind by cars that are gone (#9's profile had 11 under a free garage Id): the new car could get
+    // that Id and inherit them, so they go first (harmless if adding the car fails: no car uses them).
+    Sql(ctx, "DELETE FROM Profile0_Career_PurchasedParts WHERE GarageId IS NULL OR GarageId NOT IN "
+             "(SELECT Id FROM Profile0_Career_Garage WHERE Id IS NOT NULL)", rows);
     if (exists == "1")
         id = GiveCar(ctx, base, starter);
     if (!id)

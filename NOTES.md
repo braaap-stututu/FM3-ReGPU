@@ -20,8 +20,10 @@
   `profiles.rebuild` / `profiles.cancelRebuild`, waiting / last-rebuild status from the applied file).
 - Checked on a copy of Baseline (test folder): 6 cars -> 1 (Scion xD default, CR-X with starter=320), career car 5 -> 3,
   9 liveries removed, kept level 2 / XP 15700 / 3591 CR / 7 races / 2 event + 4 race results / 12 AI history; after a
-  restart still 1 car, no repairs, menu shows the new car. Not done on a real broken profile (#9/#10's) yet; launcher
-  panel not seen in the window.
+  restart still 1 car, no repairs, menu shows the new car. **#9's broken profile** (copy): 5 cars -> 1 stock Versa SL,
+  kept level 5 / XP 64400 / 18530 CR / 24 races / 8 event + 24 race results; restart: no garage repair, no part
+  fallback needed. Found there: 11 upgrade rows under a free garage Id the new car took, so orphaned PurchasedParts
+  (garage Id with no car) are deleted before the car is added. Launcher panel not seen in the window.
 
 ### ▶ 2026-12-03: release 0.46.1-beta (user: "push it and release it")
 - 0.46.0 + the video memory estimate below. Same build steps; pre-release v0.46.1-beta with setup exe, portable zip,
