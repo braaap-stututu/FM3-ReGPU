@@ -251,6 +251,7 @@ textarea { resize: vertical; min-height: 120px; }
 .item.pick.on { border-color: var(--accent); }
 .badge-on { font-size: 10.5px; font-weight: 600; color: var(--ok); border: 1px solid #1f5a39; border-radius: 99px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
 .panel-head .badge-on { margin-left: 0; }
+.badge-mod { font-size: 10.5px; font-weight: 600; color: var(--accent, #e8552b); border: 1px solid currentColor; border-radius: 99px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; opacity: .9; }
 .panel-head.sub { margin-top: 14px; }
 .inline { display: flex; gap: 6px; }
 .inline input { flex: 1; min-width: 0; }
@@ -360,7 +361,13 @@ input[type=range] { padding: 0; accent-color: var(--accent); background: transpa
 
 .tile-path { width: 100%; min-width: 0; text-overflow: ellipsis; font-size: 12px; padding: 5px 8px; }
 /* max-content: the Game files row never shrinks under its tiles (it did at 125% display scaling) */
-#page-play { grid-template-rows: max-content 1fr; }
+#page-play { grid-template-rows: max-content max-content 1fr; }
+/* Ready at the top of the Play tab (user's request): full width, summary | checklist | Play button side by side */
+#page-play .launch-panel { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(220px, 300px); column-gap: 16px; align-items: start; }
+#page-play .launch-panel .panel-head { grid-column: 1 / -1; }
+#page-play .launch-panel .checklist { margin-top: 0; }
+#page-play .launch-panel .launch-box { margin-top: 0; padding-top: 0; }
+@media (max-width: 900px) { #page-play .launch-panel { grid-template-columns: minmax(0, 1fr); row-gap: 12px; } }
 .tiles-panel { min-height: min-content; }
 
 /* Triple screens page (triple.js, session 39) */

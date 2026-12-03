@@ -156,6 +156,12 @@ public sealed class Bridge
             case "mods.choose":
                 Mods.Choose(a?["group"]?.GetValue<string>() ?? "", a?["variant"]?.GetValue<string>() ?? "off");
                 return State();
+            case "mods.toggle":
+                Mods.Toggle(a?["name"]?.GetValue<string>() ?? "", a?["on"]?.GetValue<bool>() ?? false);
+                return State();
+            case "mods.match":
+                Mods.MatchProfile();
+                return State();
             case "launch":
                 if (a?["settings"].Deserialize<GameSettings>(Json) is { } toSave) SaveFromPage(toSave);
                 // (The Play tab, or the VR / Triple screens tab's own Play button.)
@@ -361,7 +367,7 @@ public sealed class Bridge
             shaders = ShaderCache.Get(),
             disc2 = Disc2.Status(),
             dlc = Disc2.Extras(),
-            mods = Mods.List(),
+            mods = new { groups = Mods.List(), plain = Mods.PlainList(), profile = Mods.ProfileState() },
             linux = Platform.Linux ? new
             {
                 runners = Runner.Choices().Select(c => new { value = c.Value, name = c.Name, available = c.Available }),

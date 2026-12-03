@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <set>
 #include <unordered_map>
@@ -962,4 +963,88 @@ void ModsUnhashReplacedFiles()
             }
         }
     }
+}
+
+// Mod flags on profiles (2026-12-03, user's request): a profile played with a mod variant on (a <group>@<variant>
+// folder chosen by mod_<group>, e.g. Project Forza Plus 3's career modes) records it in <profile>\mods.ini, so the
+// launcher can show which profiles belong to which mod and warn when they are played without it:
+//   pfp3=normal               the variant
+//   pfp3.how=started          started: the profile had no save yet; converted: an existing save played with it;
+//                             switched: played with another variant since (pfp3.before = the earlier ones)
+//   pfp3.since=2026-12-03
+// A flagged group played without its mod only logs a warning: the save still holds the mod's data.
+void ProfileModFlags(const fs::path& profileDir, bool hadSave)
+{
+    std::error_code ec;
+    const fs::path mods = UserDir() / "mods";
+    std::map<std::string, std::string> active; // group -> variant
+    if (fs::is_directory(mods, ec))
+        for (const auto& d : fs::directory_iterator(mods, ec))
+        {
+            const std::string name = d.path().filename().string();
+            const size_t at = name.find('@');
+            if (d.is_directory(ec) && at != std::string::npos && at > 0 && ModFolderActive(name))
+                active[Lower(name.substr(0, at))] = Lower(name.substr(at + 1));
+        }
+    const fs::path file = profileDir / "mods.ini";
+    std::vector<std::pair<std::string, std::string>> lines;
+    if (std::ifstream in(file); in)
+        for (std::string line; std::getline(in, line);)
+        {
+            if (!line.empty() && line.back() == '\r')
+                line.pop_back();
+            const size_t eq = line.find('=');
+            if (eq != std::string::npos && line[0] != '#')
+                lines.emplace_back(line.substr(0, eq), line.substr(eq + 1));
+        }
+    auto get = [&](const std::string& k) -> std::string* {
+        for (auto& [key, value] : lines)
+            if (key == k)
+                return &value;
+        return nullptr;
+    };
+    auto set = [&](const std::string& k, const std::string& v) {
+        if (std::string* p = get(k))
+            *p = v;
+        else
+            lines.emplace_back(k, v);
+    };
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    char today[16];
+    snprintf(today, sizeof(today), "%04u-%02u-%02u", st.wYear, st.wMonth, st.wDay);
+    bool changed = false;
+    for (const auto& [group, variant] : active)
+    {
+        std::string* had = get(group);
+        if (had && *had == variant)
+            continue;
+        if (had)
+        {
+            const std::string old = *had;
+            const std::string* earlier = get(group + ".before");
+            const std::string before = earlier && !earlier->empty() ? *earlier + "," + old : old;
+            Log("mods: profile %s was %s=%s, now played with %s", profileDir.filename().string().c_str(), group.c_str(), old.c_str(), variant.c_str());
+            set(group + ".before", before);
+            set(group + ".how", "switched");
+        }
+        else
+        {
+            set(group + ".how", hadSave ? "converted" : "started");
+            Log("mods: profile %s %s with %s=%s", profileDir.filename().string().c_str(), hadSave ? "converted" : "started", group.c_str(), variant.c_str());
+        }
+        set(group, variant);
+        set(group + ".since", today);
+        changed = true;
+    }
+    for (const auto& [key, value] : lines)
+        if (key.find('.') == std::string::npos && !active.count(key))
+            Log("mods: profile %s was played with %s=%s, which is off now", profileDir.filename().string().c_str(), key.c_str(), value.c_str());
+    if (!changed)
+        return;
+    fs::create_directories(profileDir, ec);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << "# Mods this profile was played with (fm3.exe writes this; the launcher shows it)\r\n";
+    for (const auto& [key, value] : lines)
+        out << key << '=' << value << "\r\n";
 }

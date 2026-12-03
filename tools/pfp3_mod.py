@@ -124,8 +124,10 @@ The other files here are PFP-3's own notes, made for Xenia. In this port:
 - Installing: nothing to replace. The mod is built from the PFP-3 release folder into mods\\pfp3@<mode> folders; the game
   files, its default.xex and your DLC stay as they are. PFP-3's default.xex only renamed five entries of the game's
   file-hash table so its edited files load; this port does that by itself for any file a mod replaces.
-- Switching career modes: the launcher's Play tab, Mods (or settings.ini mod_pfp3=normal | hard | sandbox | vanilla,
-  each also with -harder-ai; off = the plain game). PFP-3 suggests a new profile per mode, and so do we.
+- Switching career modes: the launcher's Mods tab (or settings.ini mod_pfp3=normal | hard | sandbox | vanilla,
+  each also with -harder-ai; off = the plain game). PFP-3 suggests a new profile per mode, and so do we: each profile
+  remembers the mode it was started or converted with (profiles\\<name>\\mods.ini), and the launcher shows it and warns
+  when it is about to be played with another mode or without the mod.
 - DLC: not needed from PFP-3's folder. Its car data for every DLC car is in the mod's database; the cars' models come from
   your own Disc 2 and DLC packs, installed with the launcher.
 - Higher frame rates (Physics - If you do not see your fps here.txt): not needed. PFP-3 raised CarPhysicsUpdateHz with the

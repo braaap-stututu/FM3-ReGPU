@@ -155,7 +155,7 @@ $("tabs").onclick = (e) => {
   if (b.dataset.tab === "wheel") wheelShow()
   else wheelHide()
   if (b.dataset.tab === "profiles") loadProfiles()
-  else if (b.dataset.tab === "settings") refresh()
+  else if (b.dataset.tab === "settings" || b.dataset.tab === "mods") refresh()
 }
 
 // The title opens the About page (no tab of its own).
@@ -343,6 +343,9 @@ function render() {
   item(s.checks.exe, s.checks.exe ? "fm3.exe found" : "fm3.exe is missing: build it first (README.md)")
   item(s.checks.game && s.checks.media, !s.checks.game ? "Game files missing: choose the game folder" : s.checks.media ? "Game files found" : "The game folder has no Media folder")
   item(s.shaders.exists, s.shaders.exists ? `Shaders compiled (${s.shaders.shaders.toLocaleString()})` : "The first start compiles shaders")
+  if (s.mods && s.mods.profile.mismatch)
+    for (const c of s.mods.profile.checks.filter((c) => c.chosen !== c.profileVariant))
+      item(false, `${s.mods.profile.profile} was played with ${c.title} ${c.profileName}: now ${c.chosen === "off" ? "off" : "another mode"} (Mods tab)`)
   $("launch").disabled = !s.checks.exe || !s.checks.game || s.checks.running
   $("launch").textContent = s.checks.running ? "Running" : "Play"
   for (const [id, label] of [["vr-launch", "Play in VR"], ["tri-launch", "Play on triple screens"]]) {
@@ -580,41 +583,91 @@ async function dlcInstall(cmd) {
   }
 }
 $("dlcFolder").onclick = () => dlcInstall("dlc.folder")
-// ---- Mods (Mods.cs): one choice per mod group (settings.ini mod_<group>=<variant>)
+// ---- Mods tab (Mods.cs): one choice per mod group (settings.ini mod_<group>=<variant>), the active profile's mod
+// flags (<profile>\mods.ini, written by fm3.exe), plain mod folders on / off
 
+function modChoiceName(g, value) {
+  const v = g && g.variants.find((x) => x.value === value)
+  return v ? v.name : value === "off" ? "Off" : value
+}
 function renderMods() {
-  const groups = state.mods || []
-  $("mods-panel").hidden = groups.length === 0
+  const m = state.mods || { groups: [], plain: [], profile: { checks: [] } }
+  const running = state.checks && state.checks.running
   const list = $("mods-list")
-  list.textContent = ""
-  for (const g of groups) {
+  list.replaceChildren()
+  $("mods-none").hidden = m.groups.length > 0
+  for (const g of m.groups) {
     const label = document.createElement("label")
     label.className = "field"
     label.dataset.tip = g.description || g.title
-    const span = document.createElement("span")
-    span.textContent = g.title
     const select = document.createElement("select")
-    const off = new Option("Off", "off")
-    select.add(off)
+    select.add(new Option("Off", "off"))
     for (const v of g.variants) select.add(new Option(v.name, v.value))
     select.value = g.variants.some((v) => v.value === g.chosen) ? g.chosen : "off"
-    label.append(span, select)
-    const hint = document.createElement("div")
-    hint.className = "hint"
+    select.disabled = running
+    label.append(el("span", "", g.title), select)
+    const hint = el("div", "hint", "")
     const describe = () => {
       const v = g.variants.find((x) => x.value === select.value)
-      hint.textContent = v ? v.description : "Not used."
+      hint.textContent = v ? v.description : "Off: the plain game."
     }
     describe()
     select.onchange = () => guarded(async () => {
+      describe()
+      const flag = m.profile.checks.find((c) => c.group === g.id)
+      if (flag && select.value !== flag.profileVariant &&
+          !await confirmBox(`${m.profile.profile} was played with ${flag.profileName}`, `Its save holds ${g.title} ${flag.profileName}'s cars and career. Playing it with ${modChoiceName(g, select.value)} can leave it in a mixed state. Pick another profile for that, or keep ${flag.profileName}.`, "Change anyway")) {
+        select.value = g.chosen
+        describe()
+        return
+      }
       state = await call("mods.choose", { group: g.id, variant: select.value })
       render()
-      toast(select.value === "off" ? `${g.title}: off` : `${g.title}: ${select.options[select.selectedIndex].text}`, true)
+      toast(`${g.title}: ${modChoiceName(g, select.value)}`, true)
     })
-    select.addEventListener("change", describe)
     list.append(label, hint)
   }
+
+  const p = m.profile
+  $("mods-profile-name").textContent = p.profile || ""
+  const pl = $("mods-profile")
+  pl.replaceChildren()
+  if (!p.checks.length) pl.append(el("div", "empty", "Not played with any mod mode yet."))
+  for (const c of p.checks) {
+    const ok = c.chosen === c.profileVariant
+    const how = c.how === "started" ? "started with it" : c.how === "converted" ? "converted (an existing save played with it)" : c.how === "switched" ? "switched from another mode" : ""
+    const row = el("div", "check-item " + (ok ? "ok" : "bad"))
+    const g = m.groups.find((x) => x.id === c.group)
+    row.append(el("span", "dot"), `${c.title}: ${c.profileName}${how ? ", " + how : ""}${c.since ? " (" + c.since + ")" : ""}` +
+      (ok ? "" : `. Now set to ${modChoiceName(g, c.chosen)}.`))
+    pl.append(row)
+  }
+  $("mods-match").disabled = running || !p.mismatch
+
+  const plain = $("mods-plain")
+  plain.replaceChildren()
+  if (!m.plain.length) plain.append(el("div", "empty", "None."))
+  for (const x of m.plain) {
+    const row = el("div", "toggle-row")
+    const text = el("div", "")
+    text.append(el("div", "toggle-title", x.name))
+    const sw = el("button", "switch" + (x.on ? " on" : ""))
+    sw.setAttribute("role", "switch")
+    sw.setAttribute("aria-checked", x.on ? "true" : "false")
+    sw.disabled = running
+    sw.onclick = () => guarded(async () => {
+      state = await call("mods.toggle", { name: x.name, on: !x.on })
+      render()
+    })
+    row.append(text, sw)
+    plain.append(row)
+  }
 }
+$("mods-match").onclick = () => guarded(async () => {
+  state = await call("mods.match")
+  render()
+  toast("Mods set as this profile was played.", true)
+})
 
 $("dlcFile").onclick = () => dlcInstall("dlc.file")
 
@@ -760,6 +813,7 @@ function renderProfiles() {
     const main = el("div", "main")
     const title = el("div", "title", p.name)
     if (p.active) title.append(el("span", "badge-on", "Playing"))
+    for (const f of p.mods || []) title.append(el("span", "badge-mod", `${f.title === "Project Forza Plus 3" ? "PFP-3" : f.title} ${f.name}`))
     main.append(title, el("div", "meta", `${size(p.bytes)} · ${p.lastPlayed ? "last saved " + new Date(p.lastPlayed).toLocaleDateString() : "never played"}`))
     it.append(main)
     it.onclick = () => {
@@ -776,7 +830,8 @@ function renderProfiles() {
   $("prof-active").hidden = !(p && p.active)
   const info = $("prof-info")
   info.replaceChildren()
-  if (p) for (const [k, v] of [["Last saved", when(p.lastPlayed)], ["Size", size(p.bytes)], ["XUID", p.xuid]])
+  const modText = p && p.mods && p.mods.length ? p.mods.map((f) => `${f.title} ${f.name} (${f.how || "played"}${f.since ? ", " + f.since : ""})`).join("; ") : "None"
+  if (p) for (const [k, v] of [["Last saved", when(p.lastPlayed)], ["Size", size(p.bytes)], ["XUID", p.xuid], ["Mods", modText]])
     info.append(el("div", "k", k), el("div", "v", v))
   for (const id of ["prof-backup", "prof-duplicate", "prof-rename", "prof-export", "prof-delete"]) $(id).disabled = !p
   for (const id of ["prof-duplicate", "prof-rename", "prof-delete", "prof-import"]) if (running) $(id).disabled = true

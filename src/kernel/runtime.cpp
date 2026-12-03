@@ -95,8 +95,11 @@ void RuntimeInit(const std::filesystem::path& gameDir)
         std::filesystem::rename(legacy, g_contentDir, ec);
         Log("runtime: moved saves to the Player profile (%s)", ec ? ec.message().c_str() : "ok");
     }
+    const bool hadSave = std::filesystem::exists(g_contentDir, ec) && !std::filesystem::is_empty(g_contentDir, ec);
     std::filesystem::create_directories(g_contentDir, ec);
     std::filesystem::create_directories(DlcDir(), ec);
+    void ProfileModFlags(const std::filesystem::path& profileDir, bool hadSave); // kernel/imports_io.cpp
+    ProfileModFlags(g_contentDir.parent_path(), hadSave);
     Log("runtime: profile %s, saves in %s", GetSettings().profile.c_str(), g_contentDir.string().c_str());
     DeckProfileInit(); // the Steam Deck profile (src/deck.cpp): settings.ini is readable now, the GPU not started
     GpuStart();

@@ -2,6 +2,20 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-03: Mods tab, mod flags on profiles, Ready at the top of the Play tab
+- **Game** (`ProfileModFlags`, `src/kernel/imports_io.cpp`, called in `RuntimeInit` once the profile folder is known):
+  a profile played with a mod variant on gets `<profile>\mods.ini`: `pfp3=<variant>`, `pfp3.how=started` (no save
+  yet) / `converted` (an existing save) / `switched` (another variant since; `pfp3.before=` the earlier ones),
+  `pfp3.since=`. Played with the group off: a log line only; the flag stays. Checked in the test folder: Baseline
+  converted (sandbox), a new profile started (sandbox), Baseline switched to hard (before sandbox), then off (log only).
+- **Launcher**: new **Mods** tab (the Play tab's Mods panel moved there): mod modes (a dropdown per group; choosing
+  other than the active profile's flag asks first), **This profile** (its flags, how and when; red when the choice
+  differs; "Use this profile's mods" = `mods.match`), **Other mods** (plain folders with a `game` folder, on/off by
+  renaming with `_`, `mods.toggle`). Profiles tab: a badge per flag ("PFP-3 Hard") and a Mods row. Play tab
+  checklist: a red item when the profile's mods differ. **Ready / Play moved to the top of the Play tab** (user),
+  full width: summary, checklist, Play button side by side (one column under 900 px). Layout checked in the browser
+  pane's static preview at 1280x800; the scripts (Mods tab, flags) not seen running in the launcher window.
+
 ### ▶ 2026-12-03: PFP-3 modes as switches, AI at 60 updates a second (FM2's fix), PFP-3's notes
 - **Mod variant groups** (`ModFolderActive`, `src/kernel/imports_io.cpp`): a mods folder `<group>@<variant>` is used
   only when settings.ini `mod_<group>=<variant>` (or `FM3_MOD_<GROUP>`) names it; unset/off = none. `pfp3_mod.py` now

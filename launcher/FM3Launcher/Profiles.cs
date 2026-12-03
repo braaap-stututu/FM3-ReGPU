@@ -15,7 +15,7 @@ internal static class Profiles
     public static readonly string Root = Path.Combine(Paths.User, "profiles");
     public static readonly string Backups = Path.Combine(Paths.User, "backups");
 
-    public record Info(string Name, string Xuid, long Bytes, DateTime? LastPlayed, bool Active, string? PendingEdit);
+    public record Info(string Name, string Xuid, long Bytes, DateTime? LastPlayed, bool Active, string? PendingEdit, List<Mods.Flag> Mods);
     public record Backup(string File, string Profile, long Bytes, DateTime Made);
 
     public static List<Info> List()
@@ -30,9 +30,14 @@ internal static class Profiles
             var files = Directory.Exists(content) ? new DirectoryInfo(content).EnumerateFiles("*", SearchOption.AllDirectories).ToList() : [];
             DateTime? last = files.Count > 0 ? files.Max(f => f.LastWriteTime) : null;
             list.Add(new Info(dir.Name, XuidOf(dir.Name), files.Sum(f => f.Length), last,
-                string.Equals(FolderName(active), dir.Name, StringComparison.OrdinalIgnoreCase), PendingEdit(dir.FullName)));
+                string.Equals(FolderName(active), dir.Name, StringComparison.OrdinalIgnoreCase), PendingEdit(dir.FullName), FlagsOrNone(dir.FullName)));
         }
         return list;
+    }
+
+    static List<Mods.Flag> FlagsOrNone(string folder)
+    {
+        try { return Mods.FlagsOf(folder); } catch (IOException) { return []; }
     }
 
     // Profile editing (session 44): fm3.exe applies <profile>\profile-edit.ini through the game's own SetCredits the

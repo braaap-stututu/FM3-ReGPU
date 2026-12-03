@@ -17,6 +17,7 @@
     <nav class="tabs" id="tabs">
       <button data-tab="play" class="on">Play</button>
       <button data-tab="profiles">Profiles</button>
+      <button data-tab="mods">Mods</button>
       <button data-tab="graphics">Graphics</button>
       <button data-tab="vr">VR</button>
       <button data-tab="triple">Triple<span class="tab-long"> screens</span></button>
@@ -34,6 +35,15 @@
 
   <!-- PLAY -->
   <main class="page grid2" id="page-play">
+    <section class="panel launch-panel">
+      <div class="panel-head"><h2>Ready</h2></div>
+      <div class="summary" id="summary"></div>
+      <div class="checklist" id="checklist"></div>
+      <div class="launch-box">
+        <button class="launch" id="launch" data-tip="Saves these settings and starts the game.">Play</button>
+        <div class="status" id="status"></div>
+      </div>
+    </section>
     <section class="panel tiles-panel">
       <div class="panel-head"><h2>Game files</h2></div>
       <p class="hint">Needs Forza Motorsport 3 Ultimate Collection (USA): the files of Disc 1, the play disc: its disc image (.iso, extracted here with "From .iso…"), or a folder with its files (default.xex and Media).</p>
@@ -77,11 +87,6 @@
           </div>
         </div>
       </div>
-    </section>
-
-    <section class="panel" id="mods-panel" hidden>
-      <div class="panel-head"><h2>Mods</h2><button class="ghost small" data-open="mods" data-tip="Opens the mods folder.">Open</button></div>
-      <div id="mods-list"></div>
     </section>
 
     <section class="panel">
@@ -128,15 +133,6 @@
         <select id="mouseSensitivity"></select>
       </label>
       <div class="hint">Keyboard: Enter selects, Backspace goes back, W / S throttle and brake, A / D steer, Q / E shift, arrow keys move in menus, Escape pauses.</div>
-    </section>
-    <section class="panel launch-panel">
-      <div class="panel-head"><h2>Ready</h2></div>
-      <div class="summary" id="summary"></div>
-      <div class="checklist" id="checklist"></div>
-      <div class="launch-box">
-        <button class="launch" id="launch" data-tip="Saves these settings and starts the game.">Play</button>
-        <div class="status" id="status"></div>
-      </div>
     </section>
   </main>
 
@@ -468,6 +464,27 @@
         <svg id="tri-svg" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg>
       </section>
     </div>
+  </main>
+
+  <main class="page grid2" id="page-mods" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Mod modes</h2><button class="ghost small" data-open="mods" data-tip="Opens the mods folder.">Open folder</button></div>
+      <p class="hint">Mods that come in several versions (Project Forza Plus 3's career modes): pick one, or Off for the plain game. Read when the game starts. A profile remembers the mods it was played with.</p>
+      <div id="mods-list"></div>
+      <div class="empty" id="mods-none" hidden>No mod modes installed. Project Forza Plus 3: build it with tools/pfp3_mod.py (see the mods folder's _pfp3-info).</div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>This profile</h2><span class="count" id="mods-profile-name"></span></div>
+      <div id="mods-profile"></div>
+      <div class="buttons-row">
+        <button class="ghost small" id="mods-match" data-tip="Picks the mods this profile was played with.">Use this profile's mods</button>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Other mods</h2></div>
+      <p class="hint">Folders in mods\ with game\&lt;path&gt; inside replace those game files (for example mods\my-fov\game\Media\Camera\CameraSettings.ini). Read when the game starts.</p>
+      <div id="mods-plain"></div>
+    </section>
   </main>
 
   <main class="page grid2" id="page-profiles" hidden>

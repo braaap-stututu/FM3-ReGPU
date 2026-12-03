@@ -85,6 +85,91 @@ public static class Mods
         File.WriteAllText(Paths.SettingsFile, string.Join("\n", lines) + "\n");
     }
 
+    // ---- Plain mod folders (always used unless the name starts with '_'), switched by renaming.
+
+    public sealed record Plain(string Name, bool On);
+
+    public static List<Plain> PlainList()
+    {
+        var list = new List<Plain>();
+        if (!Directory.Exists(Dir)) return list;
+        foreach (var d in Directory.EnumerateDirectories(Dir).OrderBy(d => Path.GetFileName(d).TrimStart('_'), StringComparer.OrdinalIgnoreCase))
+        {
+            var name = Path.GetFileName(d);
+            if (name.StartsWith('.') || name.Contains('@') || !Directory.Exists(Path.Combine(d, "game"))) continue;
+            list.Add(new Plain(name.TrimStart('_'), !name.StartsWith('_')));
+        }
+        return list;
+    }
+
+    public static void Toggle(string name, bool on)
+    {
+        if (Game.Running) throw new InvalidOperationException("Close the game first: it reads its mods when it starts.");
+        name = name.TrimStart('_');
+        if (name.Length == 0 || name.Contains('@') || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new ArgumentException("Unknown mod.");
+        var onDir = Path.Combine(Dir, name);
+        var offDir = Path.Combine(Dir, "_" + name);
+        if (on && Directory.Exists(offDir) && !Directory.Exists(onDir)) Directory.Move(offDir, onDir);
+        else if (!on && Directory.Exists(onDir) && !Directory.Exists(offDir)) Directory.Move(onDir, offDir);
+    }
+
+    // ---- Mod flags on profiles: fm3.exe writes <profile>\mods.ini when a profile is played with a mod variant
+    // (src/kernel/imports_io.cpp ProfileModFlags): group=variant, group.how=started|converted|switched, group.since.
+
+    public sealed record Flag(string Group, string Title, string Variant, string Name, string How, string Since);
+
+    public static List<Flag> FlagsOf(string profileFolder)
+    {
+        var file = Path.Combine(profileFolder, "mods.ini");
+        var flags = new List<Flag>();
+        if (!File.Exists(file)) return flags;
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in File.ReadAllLines(file))
+        {
+            var line = raw.Trim();
+            int eq = line.IndexOf('=');
+            if (line.StartsWith('#') || eq <= 0) continue;
+            map[line[..eq]] = line[(eq + 1)..];
+        }
+        foreach (var (k, v) in map.Where(kv => !kv.Key.Contains('.')))
+        {
+            var title = KnownGroups.TryGetValue(k, out var g) ? g.Title : k;
+            flags.Add(new Flag(k, title, v, VariantName(k, v), map.GetValueOrDefault(k + ".how", ""), map.GetValueOrDefault(k + ".since", "")));
+        }
+        return flags;
+    }
+
+    static string VariantName(string group, string v)
+    {
+        if (group != "pfp3") return v;
+        var harder = v.EndsWith("-harder-ai");
+        return ModeName(harder ? v[..^"-harder-ai".Length] : v) + (harder ? " + Harder AI" : "");
+    }
+
+    public sealed record Check(string Group, string Title, string ProfileVariant, string ProfileName, string Chosen, string How, string Since);
+
+    /// <summary>The active profile's flags against the current choices: one entry per flagged group, Chosen = "off" or a variant.</summary>
+    public static object ProfileState()
+    {
+        var profile = GameSettings.Load().Profile;
+        var folder = Path.Combine(Profiles.Root, Profiles.FolderName(profile));
+        var settings = Settings();
+        var checks = FlagsOf(folder).Select(f =>
+        {
+            settings.TryGetValue("mod_" + f.Group, out var chosen);
+            return new Check(f.Group, f.Title, f.Variant, f.Name, string.IsNullOrEmpty(chosen) ? "off" : chosen.ToLowerInvariant(), f.How, f.Since);
+        }).ToList();
+        return new { profile, checks, mismatch = checks.Any(c => c.Chosen != c.ProfileVariant) };
+    }
+
+    /// <summary>Chooses every flagged group's variant as the active profile was played with.</summary>
+    public static void MatchProfile()
+    {
+        var folder = Path.Combine(Profiles.Root, Profiles.FolderName(GameSettings.Load().Profile));
+        foreach (var f in FlagsOf(folder))
+            if (Directory.Exists(Path.Combine(Dir, f.Group + "@" + f.Variant))) Choose(f.Group, f.Variant);
+    }
+
     static Dictionary<string, string> Settings()
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
