@@ -2,6 +2,12 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-03: release 0.45.2-beta (user: "Push, release, reply")
+- The #10 garage repair below, built the same way as 0.45.1 (`buildelease`, installer script with `-NoGameBuild
+  -BuildDir buildelease -NoLegacy`); GitHub pre-release v0.45.2-beta with setup exe, portable zip, updater patch zip
+  (notes: `out/installer/dist/release-notes-0.45.2-beta.md`). Reply posted on #10 (buying a new car on the reporter's
+  profile not tested here: asked them to report the next purchase).
+
 ### ▶ 2026-12-03: GitHub #10: buying a car overwrites other garage cars on a pre-0.45 profile
 - **Cause:** the profile's `Profile0_Career_Garage` (the profile tables are copied into the game database at load by
   `sub_8277E1A8`, "INSERT INTO [%s%s] SELECT * FROM filedb.[%s]") had a row with every field NULL (rowid 4: memset
