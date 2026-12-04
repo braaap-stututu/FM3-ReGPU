@@ -22,6 +22,7 @@ live in [OPEN-ISSUES.md](OPEN-ISSUES.md), vinyl/livery work in [VINYLISSUES.md](
 | [MCLA-Recomp](#midnight-club-la-recomp-mcla-recomp-performance-leads-session-25-2026-11-11) (session 25) | One guest tile instead of merging tiles (the game's tile count forced to 1 + a larger EDRAM: frames -9 to -20%, CP -28 to -35%); rectangle clears made real clears (the missing piece of our L10); Windows 11 drops `timeBeginPeriod` for hidden windows (our minimized test boots!); lock-free guest atomics; per-core-count defaults and a 4-core test method; sleeps only under a frame cap; per-frame pipeline wait budget |
 | [VR](#vr-after-fh1rs-design-session-22-2026-11-10) | FH1R: virtual screen → head pose into the camera director's view matrix (two readers hooked: renderer camera + frustum) → HUD panel → true stereo by replaying the scene segment per eye with clip.x −= P00·d (+2–3 ms GPU). For FM3: OpenXR on ReGPU's D3D12 first, then find FM3's view matrix (shared RE with telemetry/ultrawide). Splash addendum: legal/ESRB likely cover the startup load |
 | [Project Forza Plus 3](#project-forza-plus-3-as-an-option-session-29-2026-11-12) (session 29) | Data-only mod (18 pre-extracted DLC folders, `Media` overrides, 4 career DBs); its `default.xex` is not used. **Blockers:** Q9 re-signing (not ported), mods can't replace a whole zip or DLC files, licence masks must be FFFFFFFF. Plan: launcher installs from the player's own zip into a separate mod folder + DLC root, career-mode dropdown, separate profile; ~5 steps |
+| [Cars from FM4, FH1, FH2](#cars-from-fm4-fh1-and-fh2-xbox-360-as-a-mod-2026-12-04) (2026-12-04) | Done before: GPL ForzaStudio EVO ports FM4/FH1/FH2 cars to FM3 (carbin, textures, ~99 DB rows, strings, dash) and builds FM3 DLC packages, checked in game on Xenia. FM4 Disc 1 alone has 91 cars FM3 lacks. **Recommended:** EVO as the player's converter + our DLC tile installs the package; risks: id clashes hidden by our INSERT OR IGNORE merge, EVO not seeing our unpacked packs. Own MIT converter = many sessions |
 | [Ray tracing](#ray-tracing-and-screen-space-effects-session-29-2026-11-12) (session 29) | No full ray tracing or path tracing (ReGPU sees draws and shaders, not a scene; hits would need the game's pixel shaders). Realistic, all opt-in: (1) screen-space AO + reflections from depth, (2) ray-traced shadows/AO from captured vertex positions, (3) ray-traced reflections with simplified hit colour. Prerequisites: camera/projection matrices (shared with VR/telemetry/ultrawide), the scene/HUD split ReGPU already finds |
 | [Vendor-specific speed-ups](#vendor-specific-speed-ups-amd-nvidia-intel-session-29-2026-11-12) (session 29) | AMD first (testable here): an RGP capture of the frozen grid for **decompress barriers** (RDNA colour/depth compression lost to copies, barriers or UAV flags), then GPU upload heaps (ReBAR), compute wave size (needs DXC), async compute, AFMF 2. NVIDIA/Intel: mostly features (DLSS/Reflex/Smooth Motion, XeSS); Arc needs ReBAR. As far as we know untried in any 360 recomp: write results up for the sibling ports. PERF-PLAN L45-L50 |
 | [Linux, Proton and the Steam Deck](#linux-proton-and-the-steam-deck-session-29-2026-11-12) (session 29) | Run through Proton (vkd3d-proton on RADV), no native port. Launcher (WebView2) likely broken under Wine: run `fm3.exe` with `settings.ini` or port the launcher natively. Per-platform defaults under Wine (vertex arena write watch, sleeps, workers), Deck preset, gamescope for caps/FSR. **User has 3 dual-boot machines** (7900 XTX, 6650 XT, Deck OLED + Win11 SD): same-hardware Windows vs Proton A/Bs. PERF-PLAN L51-L53 |
@@ -2510,3 +2511,71 @@ Not pursued by Fable: hooking the guest's buffer locks (the write-watch trials s
 privilege), `-march` (null), bundles/instancing for the AI cars (the cost is translation, not submission),
 `non_argument_as_local` (noise). **Its order: 2 (free), counters for 3 and 4, kill tests for 1 and 5, then build 1
 if its ceiling holds.**
+
+## Cars from FM4, FH1 and FH2 (Xbox 360) as a mod (2026-12-04)
+User: research adding the FM4, FH1 and Xbox 360 FH2 cars FM3 doesn't have, as a mod. No code yet.
+
+**In short: it has been done, by the GPL-3.0 tool [ForzaStudio EVO](https://github.com/gandaina/ForzaStudio-EVO)**
+(C#, WinForms, .NET Framework; after Mike Davis' Forza Studio 4.6; releases up to v0.0.8 beta, 2026-11-28, active).
+Its "Import Car From Another Forza > For FM3" ports FM4, FH1, FH2 (and FM2) cars into FM3, and "Create DLC Package for
+FM3" writes the result as an FM3 DLC package. Its author checked ported cars in game under Xenia (FH1 R8 GT, FH1 traffic
+Durango and Yukon, six FM4 cars "as if made by T10"). Docs read (2026-12-04, copies in this session's scratchpad only):
+`docs/PORT_FM4_TO_FM3.md`, `PORT_FH_TO_FM3.md`, `PORT_ALL_GAMES.md`, `CARBIN_ALL_GAMES.md`, `FH_vs_FM4_CARBIN.md`,
+`SHADERS_OTHER_GAMES.md`, `DATABASE_RULES.md`, `DLC_INSTALL_WIZARD.md`. Byte-level notes also in
+[ItsNotPaths/carbin-garage](https://github.com/ItsNotPaths/carbin-garage) (`docs/FM4_CARBIN_MASTER.md`,
+`FORZA_LZX_FORMAT.md`). Our own readers: `Godot\frame-ir\FM3-FORMATS.md` + `tools/fm3_carbin.py`, `fm3unzip`.
+
+**How many cars.** By zip name against FM3's 515 (Disc 1 + Disc 2 packs, `FM3-files`): FM4's Disc 1 alone has **91
+cars FM3 lacks** (Autovista `_slod` copies left out; FM4 game files on this PC: `ReGPU-V\work\fm4vk\game`, Disc 1 only),
+e.g. DMC-12, 599 GTO, F1 '93, Sesto Elemento, Z8, 190E, Starion, Firebird Trans Am, many 2011 hatchbacks. FM4's Disc 2 and
+its DLC add more (not on this PC). FH1 has 179 car zips, FH2 (360) 219 (EVO's counts), part of them FM3 lacks. A few
+"missing" names are in packs FM3 has under the same name (FM3's own 458 = `FER_F142_10` in Hot Holidays): EVO checks
+that (`DlcCatalog.PackOf`).
+
+**What a port has to change (all measured by EVO):**
+- *Car zip:* same layout in FM3 and FM4 (livery masks, `maxdata.xml`, `carattribs.xml` copy as they are). Brakes
+  lose the `_lod0` suffix; FM4's `versiondata.xml` / `buildnumber.txt` dropped. FH zips add `stripped_*` carbins (skip)
+  and `physicsdefinition.bin`. FM3 has **no per-car tyres** (only `tireA/B/C`), so FM4/FH custom tyres have no form.
+- *Model (`.carbin`):* the same object tree, other versions (ModelSettings 13 FM3 / 16 FM4 / 17 FH; body header 1 / 2 / 5;
+  shader version 11 / 16 / 16). Vertices 40 bytes in FM3 (half positions, 11:11:10 normal, damage word inside the vertex)
+  vs 32 in FM4 (s16 position, tangent quaternion) vs 28 in FH. FM4 → FM3 rewrite is within 1.5 mm (halves). FH goes
+  through FM4's form (EVO `CarPortViaFm4`); FH damage words are offsets, not directions: rebuilt, not converted.
+  FM4 aftermarket wheels' rim morph table must be baked into the geometry.
+- *Materials = FM3 shader techniques* (`shaders_v11.fxobj`, 185). FM4 has 148 techniques FM3 lacks, FH 58 more (light
+  kinds, number plates, `*_traffic`); an unknown name draws black, so each needs a rename to an FM3 material (EVO's
+  review grid). The user's own note (`..\FM4-3 backport.txt`): with the wrong vertex-shader bytes the car's shadow blacks
+  out the whole car: this header/material step.
+- *Textures (`.xds`):* same sizes; FM4 re-encodes colour for the 360 gamma curve (header byte 31 `FE` vs FM3 `02`):
+  undo it; DXN normal maps -> DXT1. FH adds `interior_emissive_lod0.xds`.
+- *Database:* 27 car tables, ~99 rows a car (Data_Car, Data_CarBody, engine, drivetrain, upgrades, torque curves,
+  CarPartPositions, aero, wheels, colours, strings). FM3 has 8 engine-upgrade levels to FM4's 4, plus CSC/DSC/manifold
+  upgrades; one tyre and wing level fewer; PI and class remapped to FM3's scale; cockpit eye = part 4 + offset (FM4 part
+  9). **New ids must sit above FM3's base + DLC maxima** (engine 772, drivetrain 716, wheel 10867) and be free in every
+  installed pack: EVO's two 458s crashed when bought from ids inside FM3's pack range and dangling aero rows.
+- *Also:* strings (`Data_Car.str`, 16 languages), thumbnail (512x256 in `UI\Textures.zip`, or a pack's Thumbnails zip),
+  digital dash (FM3 `Media\DigitalGauges`, .fbf 0x3EE vs FH 0x3F0; a few dashes use properties FM3 lacks: left out),
+  engine sound (FM4's DSP blocks dropped), new makes.
+
+**Routes for us:**
+1. **EVO as the converter, our launcher installs the result (recommended first).** The player runs EVO (their download,
+   GPL, separate program), points it at their own FM4/FH discs and an FM3 game folder, builds an FM3 DLC package, and
+   installs it with our Play tab's **Downloadable content** tile (it reads `CON `/`LIVE`/`PIRS` packages, unsigned is
+   fine, every licence bit is granted). Nothing of EVO's or the other games' ships with us. Our work: test one package end
+   to end, then fix what differs from Xenia. Known risks: (a) EVO checks ids against packages in a **Xenia content
+   folder** (STFS files); ours are unpacked folders in `<user>\dlc`, so it may not see Disc 2 / the four extra packs:
+   point it at the original package files, or teach it (upstream) our layout; (b) our pack merge runs as INSERT OR
+   IGNORE (`part_records.cpp`): a clashing row is silently kept from the base, which hides exactly the id clashes that
+   crashed EVO's 458s: log clashes from non-official packs loudly, maybe warn in the launcher; (c) EVO needs Forza Studio's
+   `xds.dll` and the 360 SDK's `xcompress.dll` (not redistributable; the user has a copy in `..\forza studio`);
+   (d) with PFP-3 on, ported cars carry stock-FM3 data, not PFP-3's (fine, but say so).
+2. **Our own converter in the launcher (MIT, clean-room from the docs).** Everything above: carbin reader/writer for
+   three versions, texture gamma + DXN -> DXT1 re-encode, LZX or stored zips (whether FM3 accepts method-0 car zips is
+   untested: one mod-folder test), database mapping incl. PI/handling/upgrade levels, strings, thumbnails, dashes,
+   sound, the material review. Many sessions (EVO took about a month of daily work, most of it data mapping). Only worth it
+   if route 1 can't be made reliable or the player experience needs one-click installs.
+3. Loose-file mod folder instead of a package: no. New car zips, string tables and thumbnails fit a DLC package's own
+   mount points (`zipmount.xml`, a priority-65 content zip, `*_merge.slt`), which our runtime already serves.
+
+**First step (needs the user):** download EVO v0.0.8 (ask first; check it before running), port one FM4 car the user
+owns, build an FM3 package, install it through the launcher in the test folder (`out\user-issues`), check the log for
+merge clashes, buy and drive it.

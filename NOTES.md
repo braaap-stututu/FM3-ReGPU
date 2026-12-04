@@ -2,6 +2,12 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-04: research: FM4 / FH1 / FH2 cars in FM3 (no code)
+- RESEARCH.md "Cars from FM4, FH1 and FH2": GPL ForzaStudio EVO (gandaina/ForzaStudio-EVO) already ports them to FM3 and
+  builds FM3 DLC packages (checked in game on Xenia); FM4's Disc 1 alone has 91 cars FM3 lacks. Recommended route: EVO
+  as the player's converter, our DLC tile installs the package; first step = one end-to-end test (needs the user's OK
+  to download EVO). Risks: our INSERT OR IGNORE pack merge hides id clashes; EVO checks ids only in a Xenia content folder.
+
 ### ▶ 2026-12-03: release 0.46.2-beta (user: "Push and release")
 - 0.46.1 + the garage rebuild below (every car back as a stock copy). Same build steps; pre-release v0.46.2-beta with
   setup exe, portable zip, patch zip (notes `out/installer/dist/release-notes-0.46.2-beta.md`). Replies on #9, #10,
