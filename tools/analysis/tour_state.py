@@ -43,7 +43,8 @@ def near(c, ref, tol=40):
 def state(img):
     c = {n: colour(img, n) for n in PROBES}
     grey_header = near(c['header'], (208, 208, 208), 25)
-    yellow = lambda p: p[0] > 180 and 120 < p[1] < 210 and p[2] < 80  # noqa: E731
+    # (2026-12-04: the cursor box read (245, 212, 2) on some boots: green up to 230)
+    yellow = lambda p: p[0] > 180 and 120 < p[1] < 230 and p[2] < 80  # noqa: E731
     red = lambda p: p[0] > 190 and p[1] < 80 and p[2] < 60  # noqa: E731
     if near(c['assists_frame'], (64, 64, 64), 20) and min(c['header']) > 230:
         return 'assists', c
