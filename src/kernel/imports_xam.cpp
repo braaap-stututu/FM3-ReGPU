@@ -975,6 +975,18 @@ GUEST_EXPORT(XamInputGetState)
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() >= lookBack)
             s.ry = -32767;
     }
+    // FM3_LOOK_STICK=<rx>,<ry> (2026-12-04, -32767..32767; read every time, so the debug server's `env` can move it
+    // while the game runs): the right stick held there (the chase camera looks any way around the car: frames that face
+    // the sun). Empty or unset: off.
+    if (const char* v = getenv("FM3_LOOK_STICK"); v && *v)
+    {
+        int x = 0, y = 0;
+        if (sscanf(v, "%d,%d", &x, &y) == 2)
+        {
+            s.rx = int16_t(std::clamp(x, -32767, 32767));
+            s.ry = int16_t(std::clamp(y, -32767, 32767));
+        }
+    }
     static std::atomic<uint32_t> packet{ 0 };
     const uint32_t state = ctx.r5.u32;
     StoreBE32(state, ++packet);
