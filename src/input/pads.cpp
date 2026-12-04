@@ -41,6 +41,8 @@
 #include <SDL3/SDL.h>
 #endif
 
+bool VirtualPadOnlyInput(); // src/kernel/imports_xam.cpp: FM3_VIRTUAL_PAD_ONLY (automated boots)
+
 namespace pads
 {
 namespace
@@ -55,6 +57,10 @@ std::atomic<bool> g_started{ false }, g_scanned{ false };
 #if FM3_SDL3
 bool Enabled()
 {
+    // (2026-12-04) automated boots don't open the player's PlayStation / Nintendo pads at all (SDL's HIDAPI drivers
+    // take the device: its lightbar, rumble, player LEDs), so a game the player runs meanwhile keeps them to itself
+    if (VirtualPadOnlyInput() && !getenv("FM3_PAD_TEST"))
+        return false;
     std::string v = GetSettings().Extra("native_pads");
     if (const char* e = getenv("FM3_NATIVE_PADS"))
         v = e;
