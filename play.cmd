@@ -26,4 +26,10 @@ rem FM3_MINIMIZED=1 (automated tests): fm3.exe (a console program) shares this c
 rem its own: a new console goes to Windows Terminal, which opens on the user's desktop and takes the focus.
 set "FM3_START_B="
 if defined FM3_MINIMIZED if not "%FM3_MINIMIZED%"=="0" set "FM3_START_B=/b"
+rem FM3_GODOT_WINDOW=1 (frame-ir play-godot.cmd, 2026-12-05: the Godot viewer is the only window): the game's console
+rem hidden too (its log is out\run\fm3.log)
+if "%FM3_GODOT_WINDOW%"=="1" (
+    powershell -NoProfile -Command "Start-Process -FilePath '%ROOT%build\%FM3_BUILD%\fm3.exe' -ArgumentList ('\"' + $env:FM3_GAME_DIR + '\"') -WorkingDirectory '%ROOT%out\run' -WindowStyle Hidden"
+    exit /b 0
+)
 start "" %FM3_START_B% "%ROOT%build\%FM3_BUILD%\fm3.exe" "%FM3_GAME_DIR%"

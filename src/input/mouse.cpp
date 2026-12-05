@@ -31,6 +31,7 @@
 // FM3_MOUSE_TRACE=1 logs what the pointer does.
 #include "input/mouse.h"
 
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -52,6 +53,9 @@
 #include "settings.h"
 #include "kernel/imports.h"
 #include "kernel/thread.h"
+
+bool GodotWindowMode(); // godot_window.cpp
+HWND GodotPointerWindow();
 
 uint32_t FrontEndScenario();     // src/hooks/frontend_rate.cpp: 0 front end (and photo mode), 1 race
 uint32_t DataOutPhysicsObject(); // src/hooks/data_out.cpp: the player's car-physics object (0: none seen)
@@ -1123,7 +1127,9 @@ void Apply(uint16_t& buttons, int16_t& rx, int16_t& ry)
     std::lock_guard lock(g_mutex);
     const int64_t now = NowMs();
     g_reads++;
-    const HWND h = Window();
+    // (FM3_GODOT_WINDOW: the game's window is hidden; the pointer is read in the Godot viewer's, which shows the game's
+    // picture. Its wheel does not reach the game: the wheel's d-pad works in the game's own window only)
+    const HWND h = GodotWindowMode() ? GodotPointerWindow() : Window();
     Pointer p;
     if (!FakePointer(p) && (!h || !RealPointer(h, p)))
     {

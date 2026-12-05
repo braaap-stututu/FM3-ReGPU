@@ -99,6 +99,16 @@ bool GodotWindowInFront()
     return pid && ProcessIsGodot(pid);
 }
 
+// The window the mouse points into (input/mouse.cpp, FM3_GODOT_WINDOW): the Godot viewer's, while in front (it shows
+// the game's picture at the same aspect, centred, as the game's window does); none otherwise.
+HWND GodotPointerWindow()
+{
+    const HWND f = GetForegroundWindow();
+    DWORD pid = 0;
+    GetWindowThreadProcessId(f, &pid);
+    return pid && ProcessIsGodot(pid) ? f : nullptr;
+}
+
 // After regpu::Start (gpu_host.cpp): hide the game's window, then close the game once the Godot viewer is gone.
 void StartGodotWindow()
 {
