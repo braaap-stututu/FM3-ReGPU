@@ -2,6 +2,16 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-05: wheel force feedback on the steering axis (a player's G29 log: no force feedback at all)
+- A player's 0.45.0 log (Logitech G29 under G HUB, FM2 playback): every effect (constant, spring, damper) and the rumble
+  sine rejected with 0x80070057, ~49,000 log lines in 45 s. We played effects on the first axis DirectInput listed as a
+  force feedback actuator: offset 4 = Y on that driver, while the G29 steers on X.
+- `src/input/wheel/wheel_system.cpp`: every actuator is listed (log `force feedback axes: ...; using X`); effects go on
+  the steering axis if it is an actuator, else X, else the first one; an E_INVALIDARG creation moves every effect to the
+  next axis (log `rejected force feedback on axis Y: trying axis X`), unless an effect was already created on the
+  current axis (then the rejection is that effect's); a rejected block is logged once. Built; **not tried with a wheel**
+  (none here): needs the player's (or any G29 owner's) log from a new build.
+
 ### ▶ 2026-12-04: research: FM4 / FH1 / FH2 cars in FM3 (no code)
 - RESEARCH.md "Cars from FM4, FH1 and FH2": GPL ForzaStudio EVO (gandaina/ForzaStudio-EVO) already ports them to FM3 and
   builds FM3 DLC packages (checked in game on Xenia); FM4's Disc 1 alone has 91 cars FM3 lacks. Recommended route: EVO

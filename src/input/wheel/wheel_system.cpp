@@ -93,12 +93,19 @@ void SetLog(LogFn fn) { g_log = fn; }
 // A wheel's force feedback: a second DirectInput device on it, exclusive (DirectInput plays effects
 // only for an exclusive owner; the input stays on the non-exclusive one), and the game's effect blocks
 // on it. Opened when the game first sends force feedback, so the wheel keeps its own autocentre until
-// then. Effects use one axis (the first force feedback actuator, normally the steering) with a
-// cartesian direction of 0, as SDL's DirectInput backend does, which FH1's sign was tested with.
+// then. Effects use one axis with a cartesian direction of 0, as SDL's DirectInput backend does, which
+// FH1's sign was tested with: the steering axis if the device lists it as a force feedback actuator,
+// else X, else its first actuator. A Logitech G29 under G HUB lists Y before X as an actuator and
+// rejects every effect on Y with E_INVALIDARG (2026-12-05 player log: no force feedback at all), so an
+// effect the device calls invalid moves every effect to the next actuator (`axes`).
 struct Haptic
 {
     IDirectInputDevice8W* dev = nullptr;
     DWORD axis = DIJOFS_X;
+    std::vector<DWORD> axes; // the axes to try, in order (axes[axisPick] = axis)
+    size_t axisPick = 0;
+    bool axisWorks = false; // an effect was created on `axis`: a later rejection is that effect's, not the axis's
+    bool rejectLogged[kFfMaxBlocks] = {}; // a rejected block is logged once, not every frame
     IDirectInputEffect* fx[kFfMaxBlocks] = {};
     GUID fxGuid[kFfMaxBlocks] = {};
     bool running[kFfMaxBlocks] = {};
@@ -800,8 +807,78 @@ struct System::Impl
 
     static BOOL CALLBACK ActuatorCb(const DIDEVICEOBJECTINSTANCEW* o, void* ctx)
     {
-        *static_cast<DWORD*>(ctx) = o->dwOfs;
-        return DIENUM_STOP;
+        static_cast<std::vector<DWORD>*>(ctx)->push_back(o->dwOfs);
+        return DIENUM_CONTINUE;
+    }
+
+    static const char* AxisName(DWORD ofs)
+    {
+        for (int f = 0; f < 8; f++)
+            if (kAxisOffsets[f] == ofs)
+                return kAxisNames[f];
+        return "?";
+    }
+
+    // The axes force feedback is tried on, best first: the steering axis, X, then the device's other
+    // actuators in its own order (see Haptic).
+    std::vector<DWORD> ForceAxes(Dev& d, const std::vector<DWORD>& actuators)
+    {
+        const Plan p = MakePlan(d, true);
+        const int a = p.steer.axis;
+        const DWORD steer = a >= 0 && a < d.numAxes ? kAxisOffsets[d.field[a]] : DWORD(DIJOFS_X);
+        std::vector<DWORD> out;
+        auto add = [&](DWORD ofs) {
+            if (std::find(out.begin(), out.end(), ofs) == out.end())
+                out.push_back(ofs);
+        };
+        auto listed = [&](DWORD ofs) { return std::find(actuators.begin(), actuators.end(), ofs) != actuators.end(); };
+        if (actuators.empty() || listed(steer))
+            add(steer);
+        if (listed(DIJOFS_X))
+            add(DIJOFS_X);
+        for (DWORD ofs : actuators)
+            add(ofs);
+        return out;
+    }
+
+    // An effect the device called invalid (E_INVALIDARG): every effect moves to the next axis and plays
+    // again. False when no axis is left.
+    bool NextForceAxis(Dev& d)
+    {
+        Haptic& h = *d.haptic;
+        if (h.axisWorks || h.axisPick + 1 >= h.axes.size())
+            return false;
+        const DWORD old = h.axis;
+        h.axis = h.axes[++h.axisPick];
+        Log("Wheel: \"%s\" rejected force feedback on axis %s: trying axis %s", d.info.name.c_str(), AxisName(old), AxisName(h.axis));
+        for (uint32_t i = 0; i < kFfMaxBlocks; i++)
+        {
+            if (h.fx[i])
+            {
+                h.fx[i]->Stop();
+                h.fx[i]->Unload();
+                h.fx[i]->Release();
+                h.fx[i] = nullptr;
+            }
+            h.running[i] = false;
+            h.sent[i].clear();
+            h.rejectLogged[i] = false;
+        }
+        for (int k = 0; k < 3; k++)
+        {
+            if (h.sine[k])
+            {
+                h.sine[k]->Stop();
+                h.sine[k]->Unload();
+                h.sine[k]->Release();
+                h.sine[k] = nullptr;
+            }
+            h.sineRunning[k] = false, h.sineMagnitude[k] = DWORD(-1);
+        }
+        h.sineFailed = false;
+        for (uint32_t b = 1; b <= kFfMaxBlocks; b++)
+            ApplyBlock(d, b, false);
+        return true;
     }
 
     Haptic* OpenHaptic(Dev& d)
@@ -828,7 +905,17 @@ struct System::Impl
         ac.diph.dwHow = DIPH_DEVICE;
         ac.dwData = DIPROPAUTOCENTER_OFF;
         dev->SetProperty(DIPROP_AUTOCENTER, &ac.diph);
-        dev->EnumObjects(ActuatorCb, &h.axis, DIDFT_AXIS | DIDFT_FFACTUATOR);
+        std::vector<DWORD> actuators;
+        dev->EnumObjects(ActuatorCb, &actuators, DIDFT_AXIS | DIDFT_FFACTUATOR);
+        h.axes = ForceAxes(d, actuators);
+        h.axis = h.axes.empty() ? DWORD(DIJOFS_X) : h.axes[0];
+        {
+            std::string listed;
+            for (DWORD ofs : actuators)
+                listed += std::string(listed.empty() ? "" : ", ") + AxisName(ofs);
+            Log("Wheel: \"%s\" force feedback axes: %s; using %s", d.info.name.c_str(), listed.empty() ? "none listed" : listed.c_str(),
+                AxisName(h.axis));
+        }
         hr = dev->Acquire();
         if (FAILED(hr))
             Log("Wheel: \"%s\" would not be acquired for force feedback (0x%08lX): another program may hold it exclusively", d.info.name.c_str(), hr);
@@ -974,10 +1061,16 @@ struct System::Impl
                 fx = nullptr;
                 if (retry && Lost(d, hr))
                     return;
-                Log("Wheel: \"%s\" rejected the game's effect block %u (type %u): 0x%08lX", d.info.name.c_str(), block, ff.Effect(block).type, hr);
+                if (hr == DIERR_INVALIDPARAM && NextForceAxis(d))
+                    return;
+                if (!h->rejectLogged[i])
+                    Log("Wheel: \"%s\" rejected the game's effect block %u (type %u) on axis %s: 0x%08lX (logged once)", d.info.name.c_str(),
+                        block, ff.Effect(block).type, AxisName(h->axis), hr);
+                h->rejectLogged[i] = true;
                 return;
             }
             h->fxGuid[i] = guid;
+            h->axisWorks = true;
             h->sent[i] = params;
         }
         else if (params != h->sent[i])
@@ -1019,11 +1112,14 @@ struct System::Impl
                 fx = nullptr;
                 if (Lost(d, hr))
                     return;
+                if (hr == DIERR_INVALIDPARAM && NextForceAxis(d))
+                    return;
                 h.sineFailed = true;
                 Log("Wheel: \"%s\" has no room for a vibration (0x%08lX): the game's rumble is not played", d.info.name.c_str(), hr);
                 return;
             }
             h.sineMagnitude[k] = p.dwMagnitude;
+            h.axisWorks = true;
         }
         else if (p.dwMagnitude != h.sineMagnitude[k])
         {
