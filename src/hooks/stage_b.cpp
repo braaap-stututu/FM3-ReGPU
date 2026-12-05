@@ -80,7 +80,12 @@ void Update(bool now_ = false)
             char f[8] = {};
             if (!GetEnvironmentVariableA("REGPU_FRAME_FEED", f, sizeof(f)))
             {
-                _putenv_s("REGPU_FRAME_FEED", "frame_feed.bin");
+                // (absolute, 2026-12-05: with Godot inside this process (FM3_GODOT_INPROC) the working directory can
+                // change under ReGPU; out\run's frame_feed.bin wherever it opens the file)
+                char full[MAX_PATH] = {};
+                if (!GetFullPathNameA("frame_feed.bin", MAX_PATH, full, nullptr))
+                    strcpy_s(full, "frame_feed.bin");
+                _putenv_s("REGPU_FRAME_FEED", full);
                 // (60 a second: in a race the viewer lays the game's HUD and menus over its picture from it)
                 char hz[8] = {};
                 if (!GetEnvironmentVariableA("REGPU_FRAME_FEED_HZ", hz, sizeof(hz)))
