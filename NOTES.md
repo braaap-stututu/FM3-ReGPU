@@ -2,6 +2,14 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-05: release 0.46.3-beta (user: "make a release with it")
+- 0.46.2 + the wheel force feedback fix below (plus the test-only FM3_LOOK_STICK and virtual-pad-only commits). Built as
+  before: `build\release` (committed sources, `out/regpu-release`; no ReGPU change since 0.46.2), smoke boot 40 s
+  minimized on `out/user-issues` (fine), `installer/build-installer.ps1 -NoGameBuild -BuildDir build\release -NoLegacy`.
+  Pre-release https://github.com/braaap-stututu/FM3-ReGPU/releases/tag/v0.46.3-beta: setup exe, portable zip, patch zip
+  (GitHub's SHA-256 of the patch zip matches); notes `out/installer/dist/release-notes-0.46.3-beta.md`. No issue reply
+  (the G29 log came to the user directly).
+
 ### ▶ 2026-12-05: wheel force feedback on the steering axis (a player's G29 log: no force feedback at all)
 - A player's 0.45.0 log (Logitech G29 under G HUB, FM2 playback): every effect (constant, spring, damper) and the rumble
   sine rejected with 0x80070057, ~49,000 log lines in 45 s. We played effects on the first axis DirectInput listed as a
