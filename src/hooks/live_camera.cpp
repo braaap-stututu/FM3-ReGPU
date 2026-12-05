@@ -342,9 +342,13 @@ struct EnginePacket
     float raceClock;
     uint32_t place;
     uint32_t segment;
+    // v10 (2026-12-05, frame-ir tools/research/racestart.ps1): the HUD's race time, s (physics object +2776: 4.2167 /
+    // 11.9843 against the HUD's 00:04.217 / 00:11.984 on two frozen frames). On the full route (the pre-race menu,
+    // then the race) +2772 runs on from the race's load (there it was 81.419 s ahead), so the viewer's HUD takes this.
+    float raceTime;
 };
 #pragma pack(pop)
-static_assert(sizeof(EnginePacket) == 132, "live engine packet layout");
+static_assert(sizeof(EnginePacket) == 136, "live engine packet layout");
 
 // The player's race participant: the guest address holding its pointer to the physics object (see EnginePacket v9).
 static uint32_t FindParticipant(const uint8_t* base, uint32_t phys)
@@ -569,8 +573,9 @@ void SendEngine(uint8_t* base, SOCKET s, const Target& target, double time)
             DataOutPlayerAccel(e.accel);
             // v9: race clock, place and track segment (the participant re-found when the physics object changes, or
             // when its pointer no longer reads back, at most every 2 s)
-            e.version = 9;
+            e.version = 10;
             e.raceClock = f(phys + 2772);
+            e.raceTime = f(phys + 2776);
             static uint32_t part = 0, partPhys = 0;
             static double lastScan = -10.0;
             if ((partPhys != phys || part == 0 || Load32(base, part) != phys) && time - lastScan >= 2.0)

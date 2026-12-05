@@ -22,6 +22,8 @@
 #include "kernel/vfs.h"
 #include "live_switch.h"
 #include "loader.h"
+
+bool GodotWindowInFront(); // godot_window.cpp (FM3_GODOT_WINDOW: the Godot viewer's window counts as the game's)
 #include "regpu/regpu.h"
 #include "settings.h"
 #include "zip.h"
@@ -487,12 +489,13 @@ bool VirtualPadOnly()
     return on;
 }
 
-// Keyboard input only counts while one of this process's windows is in front (unless FM3_INPUT_BACKGROUND).
+// Keyboard input only counts while one of this process's windows is in front (unless FM3_INPUT_BACKGROUND), or, with
+// FM3_GODOT_WINDOW (godot_window.cpp: the game's window hidden), the Godot viewer's.
 bool GameWindowHasFocus()
 {
     if (VirtualPadOnly())
         return false;
-    if (InputInBackground())
+    if (InputInBackground() || GodotWindowInFront())
         return true;
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);

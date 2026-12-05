@@ -37,6 +37,9 @@
 #include "memory.h"
 #include "settings.h"
 #include "hooks/frame_time.h"
+
+bool GodotWindowMode(); // godot_window.cpp
+void StartGodotWindow();
 #include "pipeline_seed.h"
 #include "static_shaders.h"
 #include "boot_screen.h"
@@ -665,6 +668,9 @@ void GpuStart()
     // REGPU_WINDOW_BACKGROUND: no activation, bottom of the window stack), then minimized below.
     if (const char* m = getenv("FM3_MINIMIZED"); m && *m && strcmp(m, "0"))
         DefaultEnv("REGPU_WINDOW_BACKGROUND", "1");
+    // FM3_GODOT_WINDOW=1 (godot_window.cpp): the Godot viewer is the only window; the game's is hidden once open
+    if (GodotWindowMode())
+        DefaultEnv("REGPU_WINDOW_BACKGROUND", "1");
     // hud_edges=1 (launcher Graphics "HUD at the screen edges", FM3_HUD_EDGES=1; GitHub #4): on a screen wider than 16:9
     // the race HUD goes to the corners instead of the centred 16:9 area (hooks/camera_aspect.cpp turns it on per frame).
     {
@@ -675,6 +681,7 @@ void GpuStart()
     }
     regpu::Start();
     StartGpuMemoryLog();
+    StartGodotWindow();
 
     // FM3_MINIMIZED=1 (automated tests, session 24): minimize the game window once ReGPU has opened it, without
     // taking focus, so test boots don't cover the desktop. The game keeps rendering (debug-server screenshots are
