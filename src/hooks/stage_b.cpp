@@ -96,6 +96,17 @@ void Update(bool now_ = false)
         g_feedTagBase.store(0x80000000u | (scenario & 0xFFu) | (active ? 0x100u : 0u), std::memory_order_relaxed);
         regpu::SetFrameFeedTag(g_feedTagBase.load(std::memory_order_relaxed) | (g_stageBHoldTag.load(std::memory_order_relaxed) ? 0x200u : 0u));
     }
+    // (2026-12-06: the race's cap changed live, FM3_STAGE_B_FPS: applied at once; the viewer's same-boot A/B of the game's
+    // own frame cost, FM3_SBFPS_TOGGLE)
+    static uint32_t lastFps = 0;
+    const uint32_t fpsNow = StageBFps();
+    const bool fpsChanged = lastFps != 0 && fpsNow != lastFps;
+    lastFps = fpsNow;
+    if (fpsChanged && active && g_active.load(std::memory_order_relaxed))
+    {
+        Log("stage B: the race's cap now %u", fpsNow);
+        FrontEndRateRefresh();
+    }
     if (active != g_active.exchange(active, std::memory_order_relaxed))
     {
         if (active)
