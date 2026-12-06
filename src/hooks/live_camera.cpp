@@ -266,6 +266,8 @@ static void ScanForMatrices(const uint8_t* base, uint32_t obj, uint32_t span, co
 }
 
 static std::atomic<uint32_t> g_lastDirector{ 0 };
+static std::atomic<uint32_t> g_tickDirector{ 0 }; // (FM3_LIVE_TICK: the main view's director, the first handed off in a race)
+static uint32_t g_tickPhysMoves = 0; // (FM3_LIVE_TICK's diagnostic: logic steps on which the player's physics position moved)
 
 // The player's engine (2026-11-24, for the cockpit tach): the car-physics object's engine speed at +324 and redline at
 // +452, both rad/s (FH1R's ICarDynamics has the same two offsets). Found through the getters that turn them into rpm
@@ -499,6 +501,25 @@ static void ScanForCamera(const uint8_t* base, const uint32_t args[7])
     }
 }
 
+// FM3_LIVE_TICK=1 (2026-12-06, the viewer's motion decoupled from the game's frame rate): the frame's camera ("FM3V")
+// and every known car ("FM3K" / "FM3W") come from the logic thread, at the main view's camera hand-off (360 a second),
+// instead of the drawn frame; the drawn frame then sends neither. So the game's own drawing can run at a low cap (stage
+// B's race cap) while the viewer still gets every logic step. Read four times a second (the viewer flips it in-process
+// for a same-boot A/B).
+static bool LiveTick()
+{
+    static std::atomic<ULONGLONG> next{ 0 };
+    static std::atomic<bool> on{ false };
+    const ULONGLONG now = GetTickCount64();
+    if (now >= next.load(std::memory_order_relaxed))
+    {
+        next.store(now + 250, std::memory_order_relaxed);
+        char v[8] = {};
+        on.store(GetEnvironmentVariableA("FM3_LIVE_TICK", v, sizeof(v)) && v[0] && v[0] != '0', std::memory_order_relaxed);
+    }
+    return on.load(std::memory_order_relaxed);
+}
+
 // The frame's drawn camera ("FM3V") from a main-view render object, when it changed (2026-11-27: shared by the car
 // draws and the main view's set-up, LiveMainViewSetUp).
 bool SendDrawnView(uint8_t* base, SOCKET s, const Target& target, uint32_t view, double time)
@@ -673,6 +694,7 @@ void LiveResetCars()
         c = 0;
     for (uint32_t& v : g_mainViews)
         v = 0;
+    g_tickDirector.store(0); // (FM3_LIVE_TICK: the next hand-off's director is the race's main view)
 }
 
 static void SendBrakes(uint8_t* base, SOCKET s, const Target& target, double time); // (below)
@@ -1138,9 +1160,47 @@ void LiveMainViewSetUp(uint8_t* base, const uint32_t regs[8])
     if (s == INVALID_SOCKET)
         return;
     const double time = Seconds();
-    SendDrawnView(base, s, target, view, time);
-    SendKnownCars(base, s, target, time, 0);
+    if (!LiveTick())
+    {
+        SendDrawnView(base, s, target, view, time);
+        SendKnownCars(base, s, target, time, 0);
+    }
     SendEngine(base, s, target, time);
+    {
+        // (diagnostic, 2026-12-06: how often each known car's body moves as the drawn frames see it; against the tick
+        // stream's count from the logic thread)
+        static uint32_t frames = 0, moves[16] = {};
+        static float last[16][3] = {};
+        static double since = 0.0;
+        frames++;
+        for (int k = 0; k < 16; k++)
+            if (const uint32_t car = g_known[k])
+            {
+                float pos[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    const uint32_t b = Load32(base, car + kCarBody + (12 + i) * 4);
+                    memcpy(&pos[i], &b, 4);
+                }
+                moves[k] += memcmp(last[k], pos, sizeof(pos)) != 0;
+                memcpy(last[k], pos, sizeof(pos));
+            }
+        if (since == 0.0)
+            since = time;
+        if (time - since >= 2.0)
+        {
+            char m[160] = {};
+            size_t at = 0;
+            for (int k = 0; k < 16 && at + 8 < sizeof(m); k++)
+                if (g_known[k])
+                    at += size_t(snprintf(m + at, sizeof(m) - at, " %.0f", moves[k] / (time - since)));
+            Log("live: drawn frames: %.0f a second, each known car moved on:%s (player physics %08X, tick %d)", frames / (time - since), m,
+                g_playerPhysics.load(), int(LiveTick()));
+            frames = 0;
+            memset(moves, 0, sizeof(moves));
+            since = time;
+        }
+    }
 }
 
 void LiveCarDrawn(uint8_t* base, uint32_t car, const uint32_t args[7])
@@ -1208,7 +1268,8 @@ void LiveCarDrawn(uint8_t* base, uint32_t car, const uint32_t args[7])
     // behind the director by the time the render thread draws. Sent as "FM3V" (the camera packet's layout) whenever it
     // changes, so a viewer gets cars and camera from the same frame; the camera hand-off's "FM3C" runs ahead of both (on
     // the logic thread at 360 Hz), which shook the cars against the camera.
-    if (const uint32_t view = args[6]; view >= 0x40000000 && view < 0x80000000)
+    const bool tick = LiveTick(); // (FM3_LIVE_TICK: camera and cars from the logic thread instead)
+    if (const uint32_t view = args[6]; !tick && view >= 0x40000000 && view < 0x80000000)
         if (SendDrawnView(base, s, target, view, p.time))
             SendKnownCars(base, s, target, p.time, car); // (a new frame: the cars it does not draw, e.g. the player's in the cockpit)
     // Which car this is ("FM3N", about once a second per car; 2026-11-24): the car object's +0xC44 points at its shader
@@ -1331,7 +1392,8 @@ void LiveCarDrawn(uint8_t* base, uint32_t car, const uint32_t args[7])
     // The player's engine ("FM3E"), at most every 4 ms (the car loop runs once per car per frame).
     SendEngine(base, s, target, p.time);
     // (After the frame's camera: a viewer groups the car datagrams that follow an "FM3V" into that frame.)
-    SendCar(base, s, target, p);
+    if (!tick)
+        SendCar(base, s, target, p);
     LiveKnowCar(base, car);
     static uint32_t seen[16] = {};
     for (uint32_t& c : seen)
@@ -1480,6 +1542,117 @@ void LiveCameraHandOff(uint8_t* base, uint32_t view)
     // (Non-blocking and fire-and-forget: nobody listening, or a full buffer, costs nothing but the send call.)
     sendto(s, reinterpret_cast<const char*>(&p), int(sizeof(p)), 0, reinterpret_cast<const sockaddr*>(&target.addr),
            int(sizeof(target.addr)));
+    if (LiveTick())
+    {
+        // (FM3_LIVE_TICK) the frame from this logic step: the main view's camera as "FM3V", then every known car
+        uint32_t main = g_tickDirector.load();
+        if (!main)
+        {
+            g_tickDirector.store(director);
+            main = director;
+            Log("live: tick stream: camera and cars from the logic thread, director %08X", director);
+        }
+        if (director == main)
+        {
+            static uint32_t vseq = 0;
+            Packet v = p;
+            memcpy(v.magic, "FM3V", 4);
+            v.seq = ++vseq;
+            sendto(s, reinterpret_cast<const char*>(&v), int(sizeof(v)), 0, reinterpret_cast<const sockaddr*>(&target.addr),
+                   int(sizeof(target.addr)));
+            SendKnownCars(base, s, target, p.time, 0);
+            // (every 2 s: how many logic steps, and on how many of them the camera and the first known car moved)
+            static uint32_t ticks = 0, camMoves = 0, carMoves[16] = {};
+            static float lastView[16] = {}, lastCar[16][3] = {};
+            static double since = 0.0;
+            ticks++;
+            camMoves += memcmp(lastView, v.view, sizeof(lastView)) != 0;
+            memcpy(lastView, v.view, sizeof(lastView));
+            if (const uint32_t ph = g_playerPhysics.load(); ph >= 0x40000000 && ph < 0x80000000)
+            {
+                static uint32_t lastPos[3] = {};
+                uint32_t pos[3] = { Load32(base, ph + 2544), Load32(base, ph + 2548), Load32(base, ph + 2552) };
+                g_tickPhysMoves += memcmp(lastPos, pos, sizeof(pos)) != 0;
+                memcpy(lastPos, pos, sizeof(pos));
+            }
+            for (int k = 0; k < 16; k++)
+                if (const uint32_t car = g_known[k])
+                {
+                    float pos[3];
+                    for (int i = 0; i < 3; i++)
+                    {
+                        const uint32_t b = Load32(base, car + kCarBody + (12 + i) * 4);
+                        memcpy(&pos[i], &b, 4);
+                    }
+                    carMoves[k] += memcmp(lastCar[k], pos, sizeof(pos)) != 0;
+                    memcpy(lastCar[k], pos, sizeof(pos));
+                }
+            if (since == 0.0)
+                since = p.time;
+            if (p.time - since >= 2.0)
+            {
+                const double dt = p.time - since;
+                char moves[160] = {};
+                size_t at = 0;
+                for (int k = 0; k < 16 && at + 8 < sizeof(moves); k++)
+                    if (g_known[k])
+                        at += size_t(snprintf(moves + at, sizeof(moves) - at, " %.0f", carMoves[k] / dt));
+                Log("live: tick stream: %.0f steps a second, the camera moved on %.0f, each known car on:%s", ticks / dt, camMoves / dt, moves);
+                // (diagnostic, 2026-12-06: the player's physics object, where the logic step keeps the car: does its
+                // position (+2544) change every step, and where is its orientation? Rotation candidates logged once, with
+                // the drawn body's rows to compare)
+                Log("live: tick stream: the player's physics position moved on %.0f a second", g_tickPhysMoves / dt);
+                g_tickPhysMoves = 0;
+                static int scans = 0;
+                if (const uint32_t phys = g_playerPhysics.load(); phys >= 0x40000000 && phys < 0x80000000 && scans < 2 && p.time > 0)
+                {
+                    static int logs = 0;
+                    if (++logs >= 6)
+                    {
+                        scans++;
+                        auto ff = [&](uint32_t a) {
+                            const uint32_t b = Load32(base, a);
+                            float x;
+                            memcpy(&x, &b, 4);
+                            return x;
+                        };
+                        Log("live: physics scan %08X: position (%.3f %.3f %.3f)", phys, ff(phys + 2544), ff(phys + 2548), ff(phys + 2552));
+                        for (int k = 0; k < 16; k++)
+                            if (g_known[k] && g_knownPhys[k] == phys)
+                                Log("live: physics scan: the drawn body rows (%.3f %.3f %.3f) (%.3f %.3f %.3f) (%.3f %.3f %.3f) at (%.3f %.3f %.3f)",
+                                    ff(g_known[k] + kCarBody), ff(g_known[k] + kCarBody + 4), ff(g_known[k] + kCarBody + 8),
+                                    ff(g_known[k] + kCarBody + 16), ff(g_known[k] + kCarBody + 20), ff(g_known[k] + kCarBody + 24),
+                                    ff(g_known[k] + kCarBody + 32), ff(g_known[k] + kCarBody + 36), ff(g_known[k] + kCarBody + 40),
+                                    ff(g_known[k] + kCarBody + 48), ff(g_known[k] + kCarBody + 52), ff(g_known[k] + kCarBody + 56));
+                        for (uint32_t stride : { 12u, 16u })
+                            for (uint32_t o = 0; o + 3 * stride <= 0x1800; o += 4)
+                            {
+                                float r[3][3];
+                                bool ok = true;
+                                for (int i = 0; i < 3 && ok; i++)
+                                {
+                                    for (int j = 0; j < 3; j++)
+                                        r[i][j] = ff(phys + o + i * stride + j * 4);
+                                    const float n = r[i][0] * r[i][0] + r[i][1] * r[i][1] + r[i][2] * r[i][2];
+                                    ok = std::isfinite(n) && fabsf(n - 1.0f) < 0.01f;
+                                }
+                                if (!ok)
+                                    continue;
+                                const float d01 = r[0][0] * r[1][0] + r[0][1] * r[1][1] + r[0][2] * r[1][2];
+                                const float d12 = r[1][0] * r[2][0] + r[1][1] * r[2][1] + r[1][2] * r[2][2];
+                                if (fabsf(d01) > 0.01f || fabsf(d12) > 0.01f || fabsf(r[0][0]) > 0.999f || fabsf(r[1][1]) > 0.999f)
+                                    continue; // (not orthonormal, or an identity-like one)
+                                Log("live: physics scan +%u stride %u: (%.3f %.3f %.3f) (%.3f %.3f %.3f) (%.3f %.3f %.3f)", o, stride,
+                                    r[0][0], r[0][1], r[0][2], r[1][0], r[1][1], r[1][2], r[2][0], r[2][1], r[2][2]);
+                            }
+                    }
+                }
+                ticks = camMoves = 0;
+                memset(carMoves, 0, sizeof(carMoves));
+                since = p.time;
+            }
+        }
+    }
     // Each director once in the log (the player view, the rear-view mirror, ...), with its first matrix.
     static uint32_t seen[8] = {};
     for (uint32_t& d : seen)

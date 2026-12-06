@@ -1,0 +1,43 @@
+diff --git a/include/regpu/regpu.h b/include/regpu/regpu.h
+index 2075f8a..48dbe71 100644
+--- a/include/regpu/regpu.h
++++ b/include/regpu/regpu.h
+@@ -296,6 +296,10 @@ void SetFrameFeedTag(uint32_t tag);
+ // Holds the frame feed (no copies, no writes) until it is resumed: for a host that reads it only now and then (the
+ // FM3 port: while its mouse pointer is used in a menu). The feed itself is turned on with REGPU_FRAME_FEED.
+ void SetFrameFeedPaused(bool paused);
++// Leaves the window out (2026-12-06): while set, a finished frame is not copied into the swap chain and nothing is
++// presented; the frame itself still runs (the frame feed takes its picture first). For a host whose window nobody sees
++// at the time (the FM3 port's one-window stage B: the Godot window shows the race). REGPU_SKIP_PRESENT=1 sets it too.
++void SetSkipPresent(bool skip);
+ // A watch on one vertex fetch constant (renderer.cpp FetchWatchDraw): while on, each draw reading fetch constant `slot`
+ // with a buffer of `bytes` (0: any size) is recorded (its address, size and six float4 constants of the draw), each
+ // address once a frame.
+diff --git a/src/render/presenter.cpp b/src/render/presenter.cpp
+index 8d1cf6e..0356b2a 100644
+--- a/src/render/presenter.cpp
++++ b/src/render/presenter.cpp
+@@ -865,11 +865,23 @@ void PresenterSubmit(VkCommandBuffer cb)
+     PresenterSubmitValue(cb);
+ }
+ 
++// regpu::SetSkipPresent / REGPU_SKIP_PRESENT (2026-12-06): no copy into the swap chain and no present while set.
++std::atomic<bool> g_skipPresent{ false };
++
++void regpu::SetSkipPresent(bool skip)
++{
++    if (g_skipPresent.exchange(skip) != skip)
++        Log("presenter: %s", skip ? "the window is left out (no copy, no present)" : "presenting again");
++}
++
+ bool PresenterRecordCopy(VkCommandBuffer cb, const vk::Image* src, const vk::Image* overlay, uint32_t overlayW, uint32_t overlayH, const vk::Image* timer,
+     uint32_t timerW, uint32_t timerH, const vk::Image* fps, uint32_t fpsW, uint32_t fpsH, PresenterGrade grade, void* gradeCtx)
+ {
+     if (!g_p.ready || !src)
+         return false;
++    static LiveSwitch skipPresent("REGPU_SKIP_PRESENT");
++    if (skipPresent || g_skipPresent.load(std::memory_order_relaxed))
++        return false; // (no image acquired: the frame is submitted without the present's semaphores, nothing presented)
+     std::lock_guard swap(g_p.swapMutex);
+     if (!Acquire())
+         return false;

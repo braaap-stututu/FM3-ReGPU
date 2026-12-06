@@ -123,6 +123,7 @@ $regpuPatches = @(
     'regpu-wide-msaa-view',          # a half-width 4x view of the main picture is the wide pass too (21:9 yellow band)
     'regpu-ultrawide-camera-hud'     # regpu::WideGameAspect + SetHudEdges (src/hooks/camera_aspect.cpp), REGPU_WINDOW_BACKGROUND
     'regpu-wide-small-window'        # a small window of the frame-wide surface is not the main view (GitHub #4: 21:9 overbright)
+    'regpu-skip-present'             # regpu::SetSkipPresent / REGPU_SKIP_PRESENT (src/hooks/stage_b.cpp FM3_SKIP_PRESENT; measured slower, opt-in)
 )
 
 function Invoke-Git { & git @args; if ($LASTEXITCODE -ne 0) { throw "git $args failed ($LASTEXITCODE)" } }

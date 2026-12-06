@@ -12,7 +12,7 @@
 // The game's HUD, menus over the race (pre-race, pause), post-processing and the race logic run as before; the game's
 // window shows the HUD over an undrawn scene. Physics, AI, input and audio are untouched.
 //
-// The race also runs at its own frame cap: stage_b_fps (default 120; 0 = the player's cap), as the Godot viewer
+// The race also runs at its own frame cap: stage_b_fps (default 60 since 2026-12-06, the game's original cap: the user; 120 before; 0 = the player's cap), as the Godot viewer
 // interpolates between the game's frames and every game frame still costs the CPU its simulation and command
 // building.
 //
@@ -35,6 +35,7 @@
 
 bool LiveRealTrackLoaded(); // live_camera.cpp: the last scene loaded is a real track, not a menu's
 void FrontEndRateRefresh(); // frontend_rate.cpp: the frame cap for the scenario (front end, race, stage B race)
+bool GodotWindowMode(); // godot_window.cpp: the Godot window is the game's one window (FM3_GODOT_WINDOW / in-process)
 
 namespace
 {
@@ -49,7 +50,7 @@ uint32_t StageBFps()
     char v[16] = {};
     static const std::string fromSettings = GetSettings().Extra("stage_b_fps");
     const std::string s = GetEnvironmentVariableA("FM3_STAGE_B_FPS", v, sizeof(v)) && v[0] ? std::string(v) : fromSettings;
-    return s.empty() ? 120u : uint32_t(std::max(0, atoi(s.c_str())));
+    return s.empty() ? 60u : uint32_t(std::max(0, atoi(s.c_str())));
 }
 
 void Update(bool now_ = false)
@@ -95,6 +96,16 @@ void Update(bool now_ = false)
         }
         g_feedTagBase.store(0x80000000u | (scenario & 0xFFu) | (active ? 0x100u : 0u), std::memory_order_relaxed);
         regpu::SetFrameFeedTag(g_feedTagBase.load(std::memory_order_relaxed) | (g_stageBHoldTag.load(std::memory_order_relaxed) ? 0x200u : 0u));
+    }
+    // (2026-12-06) FM3_SKIP_PRESENT=1: the game's own window left out in the one-window mode while stage B is active
+    // (nobody sees it: the Godot window shows the race; the menus over it come through the frame feed, which takes its
+    // picture before the present): ReGPU neither copies the frame into its swap chain nor presents it
+    // (regpu::SetSkipPresent). Measured the same day (one boot, the viewer's FM3_PRESENT_TOGGLE, CrownJewel triple):
+    // the viewer ran SLOWER with it, 182 vs 205 fps median, so it is off by default. Read live with the rest.
+    {
+        char sp[4] = {};
+        const bool skip = GetEnvironmentVariableA("FM3_SKIP_PRESENT", sp, sizeof(sp)) && sp[0] == '1';
+        regpu::SetSkipPresent(active && GodotWindowMode() && skip);
     }
     // (2026-12-06: the race's cap changed live, FM3_STAGE_B_FPS: applied at once; the viewer's same-boot A/B of the game's
     // own frame cost, FM3_SBFPS_TOGGLE)
