@@ -150,8 +150,19 @@ void RunGodotInProc()
     }
     Log("godot in process: Godot started from %s in %llu ms", Utf8(dll).c_str(), GetTickCount64() - t0);
     g_inprocRunning = true;
+    // (2026-12-07) Windows marked Godot's window "not responding" (IsHungAppWindow, its IME windows too) although this
+    // thread runs Godot's loop and its pump every frame: Godot 4.7's pump only peeks message ranges (it leaves WM_INPUT,
+    // WM_MOUSEMOVE and WM_NCMOUSEMOVE to their own reads). One unfiltered look a frame that removes nothing: the
+    // queue counts as checked. FM3_GODOT_PEEK=0: without it (as before).
+    char pk[4] = {};
+    const bool peek = !(GetEnvironmentVariableA("FM3_GODOT_PEEK", pk, sizeof(pk)) && pk[0] == '0');
     for (;;)
     {
+        if (peek)
+        {
+            MSG m;
+            PeekMessageW(&m, nullptr, 0, 0, PM_NOREMOVE);
+        }
         uint8_t quit = 0;
         ptrcall(iter, inst, nullptr, &quit);
         if (quit)
