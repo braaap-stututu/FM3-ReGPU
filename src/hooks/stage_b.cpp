@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <string>
 
+#include <regpu/driver.h>
 #include <regpu/regpu.h>
 
 #include "hooks/live_camera.h"
@@ -36,6 +37,7 @@
 bool LiveRealTrackLoaded(); // live_camera.cpp: the last scene loaded is a real track, not a menu's
 void FrontEndRateRefresh(); // frontend_rate.cpp: the frame cap for the scenario (front end, race, stage B race)
 bool GodotWindowMode(); // godot_window.cpp: the Godot window is the game's one window (FM3_GODOT_WINDOW / in-process)
+extern std::atomic<bool> g_stageBHold; // (below: StageBHold)
 
 namespace
 {
@@ -106,6 +108,24 @@ void Update(bool now_ = false)
         char sp[4] = {};
         const bool skip = GetEnvironmentVariableA("FM3_SKIP_PRESENT", sp, sizeof(sp)) && sp[0] == '1';
         regpu::SetSkipPresent(active && GodotWindowMode() && skip);
+    }
+    // (2026-12-07) FM3_GAME_DRAWS_UNUSED=1, set by the Godot viewer in this process while its race runs with its own HUD
+    // (world_view.gd: the game's frame is then neither shown nor read; paused, before the start and after the finish it
+    // is): ReGPU leaves out every draw of the game's frame (REGPU_NO_RENDER: its HUD, post-processing and clears drawn as
+    // quads; fences, resolves and the frame feed's header go on). The game's frames cost the viewer ~10 % of the GPU (cap
+    // 30 vs 60 within one boot: 224 vs 211 fps). FM3_DRAWS_SKIP=0: never.
+    {
+        char du[4] = {}, ds[4] = {};
+        const bool unused = GetEnvironmentVariableA("FM3_GAME_DRAWS_UNUSED", du, sizeof(du)) && du[0] == '1';
+        const bool allowed = !(GetEnvironmentVariableA("FM3_DRAWS_SKIP", ds, sizeof(ds)) && ds[0] == '0');
+        const bool noDraws = active && GodotWindowMode() && unused && allowed && !g_stageBHold.load(std::memory_order_relaxed);
+        static bool lastNoDraws = false;
+        if (noDraws != lastNoDraws)
+        {
+            lastNoDraws = noDraws;
+            regpu::driver::SetSwitch("REGPU_NO_RENDER", noDraws);
+            Log("stage B: the game's draws %s", noDraws ? "left out (the viewer's race shows its own HUD)" : "drawn again");
+        }
     }
     // (2026-12-06: the race's cap changed live, FM3_STAGE_B_FPS: applied at once; the viewer's same-boot A/B of the game's
     // own frame cost, FM3_SBFPS_TOGGLE)
