@@ -2,6 +2,16 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-07: disk cleanup (user: "reduce the on disk size")
+- Deleted (all rebuildable or on GitHub): `out/perf/tour`, `out/shots`, `out/logs`, `out/ppc` (old XenonRecomp output),
+  `out/ppc-rexenon-exp`, `out/installer/stage`, releases before 0.46.3 in `out/installer/dist`, build folders
+  `exp-pgogen`, `exp-pgouse`, `portable`, `legacy`, `fm4gpu`, `ppc`, `rexenon`, `xr` (kept: `rel`, `release`, `exp`,
+  `sdl3`, `tools`, `tools-rexenon`). G: went from 13 to 28 GB free. A XenonRecomp or Legacy DX12 build now needs a
+  fresh recompile / configure.
+- Still to delete once the game is closed: `out/run/out/capture/tex` (11 GB of debug texture captures; the game was
+  running from `build\rel` at the time). Left to the user: the three .iso files (22 GB; the game runs from the extracted
+  copy in hl360's `game`) and the `Project Forza Plus 3` download (9.4 GB; the built mod is in `out/user/mods`).
+
 ### ▶ 2026-12-05: release 0.46.3-beta (user: "make a release with it")
 - 0.46.2 + the wheel force feedback fix below (plus the test-only FM3_LOOK_STICK and virtual-pad-only commits). Built as
   before: `build\release` (committed sources, `out/regpu-release`; no ReGPU change since 0.46.2), smoke boot 40 s
