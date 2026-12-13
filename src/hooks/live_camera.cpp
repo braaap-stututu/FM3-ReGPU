@@ -1038,12 +1038,12 @@ static void DamageFrame(uint8_t* base, SOCKET s, const Target& target, double ti
     }
     if (g_probe == 2 && now - g_probeAt >= 500)
         PartsProbeDone(base, s, target);
-    if (!StageBEnabled())
-        return;
+    // (without stage B too, 2026-12-13: side-by-side tests show the cars' damage; the game then draws everything anyway)
+    const bool draws = StageB() || !StageBEnabled();
     bool unmapped = false;
     for (int k = 0; k < 16; k++)
         unmapped = unmapped || (g_known[k] && !g_carTable[k]);
-    if (g_probe == 0 && unmapped && StageB() && now - g_probeTry > 2000)
+    if (g_probe == 0 && unmapped && draws && now - g_probeTry > 2000)
     {
         static const uint32_t consts[6] = { 41, 42, 190, 58, 11, 0 };
         regpu::SetFetchWatch(true, 94, 32000, consts);
@@ -1051,7 +1051,7 @@ static void DamageFrame(uint8_t* base, SOCKET s, const Target& target, double ti
         g_probe = 1;
         g_probeAt = g_probeTry = now;
     }
-    else if (g_probe == 0 && g_partsWanted && !unmapped && StageB() && now >= g_partsAt && now - g_partsLast >= 5000)
+    else if (g_probe == 0 && g_partsWanted && !unmapped && draws && now >= g_partsAt && now - g_partsLast >= 5000)
     {
         // (at most every 5 s: a car scraping along a wall changes its table all the time, and each probe is a 0.5 s
         // pause of stage B, the game drawing everything)
