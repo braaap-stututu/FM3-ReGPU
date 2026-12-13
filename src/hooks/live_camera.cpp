@@ -51,9 +51,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "hooks/data_out.h"
 #include "hooks/live_camera.h"
+#include "kernel/imports.h"
 #include <regpu/regpu.h>
 
 #include "log.h"
@@ -1122,6 +1124,187 @@ static void DamageFrame(uint8_t* base, SOCKET s, const Target& target, double ti
 // The main view's set-up (mirror.cpp's hook of sub_828374C8, which fills the frame's render object): its registers at
 // the call; the one that is a known main-view render object gives the frame. Sends the frame's camera, every known car
 // and the player's telemetry, so all three keep coming whatever the main view draws (the cockpit, an empty road ahead).
+// The track's loose objects ("FM3O", 2026-12-13): cones, brake markers, barriers, poles, every type of
+// Physics/CollObjects.xml. The game keeps them in CWorldCollObjMan (vtable 82013BCC; made by sub_822D4938, taken down by
+// sub_822D47F0): a vector of CWorldCollObj* at +0x24 / +0x28 (vtable 82001260), in the order of the layout's CollObjs.xml.
+// An object's rigid body is 2400 bytes before the interface at its +4 (vtables 820012E8 / 82002734): position, then the three
+// axes, 16 bytes each, from +0x10. Each drawn frame the poses are compared with the ones they started with; the moved ones are sent: at once
+// while they move, all of them twice a second (a viewer started later, a lost datagram, a race started again).
+//   0 char[4] "FM3O"   4 u32 version (1)   8 u32 sequence   12 u32 objects in all   16 u32 entries here
+//  20 u32 flags (1: a full list starts here, 2: it ends here)   24 f64 time   32 entries of 104 bytes: u32 index, u32 type,
+//  f32[12] the starting pose (position, X, Y, Z axes), f32[12] the pose now
+#pragma pack(push, 1)
+struct PropEntry
+{
+    uint32_t index, type;
+    float start[12], now[12];
+};
+struct PropPacket
+{
+    char magic[4];
+    uint32_t version, seq, total, count, flags;
+    double time;
+    PropEntry e[64];
+};
+#pragma pack(pop)
+static_assert(sizeof(PropEntry) == 104 && offsetof(PropPacket, e) == 32, "live prop packet layout");
+namespace
+{
+std::atomic<uint32_t> g_propMan{ 0 };
+bool PropPose(uint8_t* base, uint32_t body, float out[12])
+{
+    for (int r = 0; r < 4; r++)
+        for (int i = 0; i < 3; i++)
+        {
+            const uint32_t b = Load32(base, body + 0x10 + r * 16 + i * 4);
+            memcpy(&out[r * 3 + i], &b, 4);
+        }
+    for (int i = 0; i < 3; i++)
+        if (!std::isfinite(out[i]) || fabsf(out[i]) > 1e5f)
+            return false;
+    for (int r = 1; r < 4; r++)
+    {
+        const float l = out[r * 3] * out[r * 3] + out[r * 3 + 1] * out[r * 3 + 1] + out[r * 3 + 2] * out[r * 3 + 2];
+        if (!(l > 0.9f && l < 1.1f)) // (being written on the logic thread just now: the next frame has it)
+            return false;
+    }
+    return true;
+}
+uint32_t PropBody(uint8_t* base, uint32_t obj)
+{
+    // (the object's +4 is the body's physics interface, vtable 82002734, at the end of the body: its getters read the
+    // position at -2384 and the axes at -2368 from there, so the body starts 2400 bytes before it)
+    const uint32_t b = Load32(base, obj + 4);
+    if (b >= 0x40001000 && b < 0x7FFF0000 && (b & 3) == 0 && Load32(base, b) == 0x82002734)
+        return b - 2400;
+    return 0;
+}
+}
+
+static void SendProps(uint8_t* base, SOCKET s, const Target& target, double time)
+{
+    struct Known
+    {
+        uint32_t obj, body;
+        float start[12], sent[12];
+        bool moved;
+    };
+    static std::vector<Known> known;
+    static uint32_t knownMan = 0, knownBegin = 0, seq = 0;
+    static double lastFull = 0.0;
+    static double lastCall = 0.0; // (the car loop calls once per car: once a frame is enough)
+    if (time - lastCall < 0.0015)
+        return;
+    lastCall = time;
+    const uint32_t man = g_propMan.load();
+    uint32_t begin = 0, n = 0;
+    if (man && Load32(base, man) == 0x82013BCC)
+    {
+        begin = Load32(base, man + 0x24);
+        const uint32_t end = Load32(base, man + 0x28);
+        n = begin >= 0x40000000 && end >= begin && end - begin <= 4096 * 4 ? (end - begin) / 4 : 0;
+    }
+    if (man != knownMan || begin != knownBegin || n != known.size())
+    {
+        // (a new race, or its objects still being made: the poses they stand in now are where they start)
+        knownMan = man, knownBegin = begin;
+        known.clear();
+        known.reserve(n);
+        int bodies = 0;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            Known k = {};
+            k.obj = Load32(base, begin + i * 4);
+            k.body = k.obj >= 0x40000000 && k.obj < 0x7FFF0000 ? PropBody(base, k.obj) : 0;
+            if (k.body && !PropPose(base, k.body, k.start))
+                k.body = 0;
+            bodies += k.body != 0;
+            memcpy(k.sent, k.start, sizeof(k.start));
+            known.push_back(k);
+        }
+        lastFull = 0.0;
+        if (n)
+            Log("live: %u loose track objects (manager %08X), %d with a body; the first at %.3f %.3f %.3f", n, man, bodies,
+                known[0].start[0], known[0].start[1], known[0].start[2]);
+        if (const char* v = getenv("FM3_PROP_LOG"); v && *v == '1')
+            for (uint32_t i = 0; i < n; i++)
+                Log("live: object %u type %d at %.3f %.3f %.3f", i, int(Load32(base, known[i].obj + 0xF0)), known[i].start[0], known[i].start[1],
+                    known[i].start[2]);
+    }
+    if (known.empty())
+        return;
+    const bool full = time - lastFull >= 0.5;
+    static PropPacket p;
+    auto flush = [&](uint32_t flags) {
+        memcpy(p.magic, "FM3O", 4);
+        p.version = 1;
+        p.seq = ++seq;
+        p.total = uint32_t(known.size());
+        p.flags = flags;
+        p.time = time;
+        sendto(s, reinterpret_cast<const char*>(&p), int(32 + p.count * sizeof(PropEntry)), 0, reinterpret_cast<const sockaddr*>(&target.addr),
+               int(sizeof(target.addr)));
+        p.count = 0;
+    };
+    p.count = 0;
+    uint32_t flags = full ? 1 : 0;
+    int moved = 0, fresh = 0;
+    for (uint32_t i = 0; i < known.size(); i++)
+    {
+        Known& k = known[i];
+        float now[12];
+        if (!k.body || !PropPose(base, k.body, now))
+            continue;
+        auto off = [&](const float* a, float eps) {
+            for (int j = 0; j < 12; j++)
+                if (fabsf(a[j] - now[j]) > eps)
+                    return true;
+            return false;
+        };
+        const bool away = off(k.start, 0.005f), moving = off(k.sent, 0.0005f);
+        if (!away && !k.moved)
+            continue;
+        fresh += away && !k.moved;
+        const bool back = k.moved && !away; // (put back: sent once more, at its start)
+        k.moved = away;
+        moved += away;
+        if (!full && !moving && !back)
+            continue;
+        memcpy(k.sent, now, sizeof(now));
+        PropEntry& e = p.e[p.count++];
+        e.index = i;
+        e.type = Load32(base, k.obj + 0xF0);
+        memcpy(e.start, k.start, sizeof(now));
+        memcpy(e.now, now, sizeof(now));
+        if (p.count == 64)
+            flush(flags), flags = 0;
+    }
+    if (full)
+    {
+        flush(flags | 2);
+        lastFull = time;
+    }
+    else if (p.count)
+        flush(0);
+    if (fresh)
+        Log("live: %d loose track objects moved by now (%d new)", moved, fresh);
+}
+
+PPC_FUNC_IMPL(__imp__sub_822D4938); // (CWorldCollObjMan's constructor: r3 = the manager)
+PPC_FUNC(sub_822D4938)
+{
+    const uint32_t man = ctx.r3.u32;
+    __imp__sub_822D4938(ctx, base);
+    g_propMan.store(man);
+}
+PPC_FUNC_IMPL(__imp__sub_822D47F0); // (its destructor)
+PPC_FUNC(sub_822D47F0)
+{
+    uint32_t man = ctx.r3.u32;
+    g_propMan.compare_exchange_strong(man, 0);
+    __imp__sub_822D47F0(ctx, base);
+}
+
 void LiveMainViewSetUp(uint8_t* base, const uint32_t regs[8])
 {
     const Target& target = CurrentTarget();
@@ -1166,6 +1349,7 @@ void LiveMainViewSetUp(uint8_t* base, const uint32_t regs[8])
         SendKnownCars(base, s, target, time, 0);
     }
     SendEngine(base, s, target, time);
+    SendProps(base, s, target, time);
     {
         // (diagnostic, 2026-12-06: how often each known car's body moves as the drawn frames see it; against the tick
         // stream's count from the logic thread)
@@ -1391,6 +1575,7 @@ void LiveCarDrawn(uint8_t* base, uint32_t car, const uint32_t args[7])
     }
     // The player's engine ("FM3E"), at most every 4 ms (the car loop runs once per car per frame).
     SendEngine(base, s, target, p.time);
+    SendProps(base, s, target, p.time);
     // (After the frame's camera: a viewer groups the car datagrams that follow an "FM3V" into that frame.)
     if (!tick)
         SendCar(base, s, target, p);
