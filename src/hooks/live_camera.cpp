@@ -350,9 +350,16 @@ struct EnginePacket
     // 11.9843 against the HUD's 00:04.217 / 00:11.984 on two frozen frames). On the full route (the pre-race menu,
     // then the race) +2772 runs on from the race's load (there it was 81.419 s ahead), so the viewer's HUD takes this.
     float raceTime;
+    // v11 (2026-12-13): what the cockpit's gauges run over (the call at 821F93D8, virtual 136: value, min, max per gauge; a
+    // gauge without TickMarks is (value - min) / (max - min), 8258EAC0): the top speed, m/s (821EE0A0), the fuel and its
+    // capacity (+376 / +1912), the boost and its highest, psi over the air's (821EC288, 827448B0; 0 = no turbo or blower).
+    // The tacho's maximum is the redline.
+    float topSpeed;
+    float fuel, fuelMax;
+    float boost, boostMax;
 };
 #pragma pack(pop)
-static_assert(sizeof(EnginePacket) == 136, "live engine packet layout");
+static_assert(sizeof(EnginePacket) == 156, "live engine packet layout");
 
 // The player's race participant: the guest address holding its pointer to the physics object (see EnginePacket v9).
 static uint32_t FindParticipant(const uint8_t* base, uint32_t phys)
@@ -612,6 +619,39 @@ void SendEngine(uint8_t* base, SOCKET s, const Target& target, double time)
             {
                 e.place = Load32(base, part + 280);
                 e.segment = Load32(base, part + 92);
+            }
+            // v11: the gauges' ranges
+            e.version = 11;
+            {
+                const float drag = f(phys + 3232) + f(phys + 3184) + f(phys + 3136);
+                const float power = drag > 0.0f ? std::cbrt(f(phys + 2332) * f(phys + 1716) / drag) : 0.0f;
+                const uint32_t tyre = Load32(base, phys + 2212), gears = Load32(base, phys + 1964);
+                e.topSpeed = power;
+                if (base[phys + 1960] == 0 && gears < 16 && tyre >= 0x40000000)
+                {
+                    const float ratio = f(phys + (gears + 163) * 12) * f(phys + 2168);
+                    if (ratio > 0.0f)
+                        e.topSpeed = std::min(power, f(phys + 1688) / ratio * f(tyre + 832));
+                }
+                e.fuel = f(phys + 376);
+                e.fuelMax = f(phys + 1912);
+                // (the pressure at an engine speed: between two speeds' shares of the turbo's or the blower's pressure)
+                constexpr float kAir = 14.7f;
+                auto psi = [&](uint32_t pressure, uint32_t block, float speed) {
+                    const float p = f(pressure);
+                    if (p <= kAir)
+                        return p;
+                    const float a = f(block + 4), c = f(block), lo = std::min(a, c), hi = std::max(a, c);
+                    const float y0 = f(block + 8) * (p - kAir) + kAir, y1 = f(block + 12) * (p - kAir) + kAir;
+                    return speed <= lo ? y0 : speed >= hi ? y1 : y0 + (y1 - y0) * (speed - lo) / (hi - lo);
+                };
+                const bool turbo = Load32(base, phys + 1808) != 0, blower = Load32(base, phys + 1856) != 0;
+                if (turbo || blower)
+                {
+                    const uint32_t block = phys + (turbo ? 1840 : 1884);
+                    e.boost = psi(phys + (turbo ? 364 : 372), block, f(phys + 324)) - kAir;
+                    e.boostMax = psi(phys + (turbo ? 1836 : 1880), block, f(phys + 1688)) - kAir;
+                }
             }
             e.time = time;
             sendto(s, reinterpret_cast<const char*>(&e), int(sizeof(e)), 0, reinterpret_cast<const sockaddr*>(&target.addr),
