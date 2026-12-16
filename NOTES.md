@@ -2,6 +2,17 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-16: release 0.46.4-beta (user: "Push and release please")
+- 0.46.3 + the force feedback log, the launcher effect test and X as a last-resort force axis (below); also carries the
+  Godot session's main commits since 0.46.3 (live stream, stage B, Godot window / in process), all off unless their
+  switches are set (`FM3_LIVE`, `FM3_STAGE_B`, `FM3_GODOT_*`; the Godot DLL is only loaded on demand). Repo issues
+  checked first: nothing new since #14 (5 Dec; asked the reporter, no answer); #13 never answered on GitHub.
+- Built as before (`build\release` with `out/regpu-release` incl. `regpu-skip-present`), smoke boot 35 s minimized fine
+  (`live: camera stream off`), `build-installer.ps1 -NoGameBuild -BuildDir build\release -NoLegacy`; zip checked (exe =
+  build\release, launcher pages have the effect test, no game files). Pre-release
+  https://github.com/braaap-stututu/FM3-ReGPU/releases/tag/v0.46.4-beta (setup exe, portable zip, patch zip; GitHub's
+  SHA-256 of the patch zip matches); notes `out/installer/dist/release-notes-0.46.4-beta.md`.
+
 ### ▶ 2026-12-16: G29 player: no kerbs / impacts; force feedback log + graph
 - The G29 player's second log (0.46.3 over their 0.45 folder): "force feedback works, but no impacts or kerbs". The log:
   their settings are **`wheel_ffb_strength` 0% and rumble off** (`force feedback on ... 0% strength, no rumble`); in
