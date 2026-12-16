@@ -11,7 +11,7 @@ const WH_DEFAULTS = {
   wheel_brake_curve: "1", wheel_clutch: "1", wheel_shifter: "off", wheel_shifter_clutch: "0",
   wheel_clutch_threshold: "0.5", wheel_shifter_follow_slot: "1",
   wheel_ffb: "1", wheel_ffb_strength: "60", wheel_ffb_spring_strength: "100", wheel_ffb_min_strength: "0",
-  wheel_rumble_road_strength: "80", wheel_rumble_engine_strength: "50", wheel_rumble_style: "fine", wheel_ffb_reverse: "0",
+  wheel_rumble_road_strength: "80", wheel_rumble_engine_strength: "50", wheel_rumble_style: "fine", wheel_ffb_reverse: "0", wheel_ffb_trace: "0",
   wheel_ffb_mode: "port", wheel_fm2_strength: "50", wheel_fm2_spring: "50", wheel_rumble: "1",
   wheel_steer_mode: "combined", wheel_invert_steer_left: "0", wheel_invert_steer_right: "0",
 }

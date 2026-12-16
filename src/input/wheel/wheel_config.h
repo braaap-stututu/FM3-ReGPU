@@ -53,6 +53,7 @@ struct Config
     std::string rumbleStyle = "fine"; // fine, classic
     bool rumble = true;           // the game's rumble on the wheel, in either playback (wheel_ffb_mode)
     bool ffbReverse = false;      // reverse the steering force
+    bool ffbTrace = false;        // wheel_ffb_trace (or FM3_FFB_TRACE=1): ffb-trace.csv beside fm3.log, 100 rows a second
     // Which playback of the game's effects (for comparing): "port" (this port's, from FH1) or "fm2"
     // (Forza Motorsport 2 ReGPU's input/wheel.cpp: the steering force eased at 500 Hz, fades, its own
     // strengths below). The rumble is separate (rumble above) and plays in either.
@@ -150,6 +151,7 @@ struct Config
         lower("wheel_rumble_style", c.rumbleStyle, { "fine", "classic" });
         flag("wheel_rumble", c.rumble);
         flag("wheel_ffb_reverse", c.ffbReverse);
+        flag("wheel_ffb_trace", c.ffbTrace);
         lower("wheel_ffb_mode", c.ffbMode, { "port", "fm2" });
         inum("wheel_fm2_strength", c.fm2Strength, 0, 100);
         inum("wheel_fm2_spring", c.fm2Spring, 0, 100);

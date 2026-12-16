@@ -106,6 +106,10 @@ struct Haptic
     size_t axisPick = 0;
     bool axisWorks = false; // an effect was created on `axis`: a later rejection is that effect's, not the axis's
     bool rejectLogged[kFfMaxBlocks] = {}; // a rejected block is logged once, not every frame
+    // For the force feedback trace (wheel_ffb_trace): each block's last value sent (constant: the magnitude;
+    // conditions: the positive coefficient; -10000..10000, 0 while it doesn't play) and the last result.
+    LONG traceSent[kFfMaxBlocks] = {};
+    HRESULT traceHr[kFfMaxBlocks] = {};
     IDirectInputEffect* fx[kFfMaxBlocks] = {};
     GUID fxGuid[kFfMaxBlocks] = {};
     bool running[kFfMaxBlocks] = {};
@@ -732,6 +736,73 @@ struct System::Impl
     RumbleAverage rumble;
     double rumbleLast = 0;
     bool focusCheck = false; // the game: forces fade out while its window isn't in front (FM2 playback)
+    uint16_t rumbleRawLeft = 0, rumbleRawRight = 0; // the game's last two motor speeds (also with the rumble off)
+    bool traceStarted = false;
+
+    // The force feedback trace (wheel_ffb_trace = 1 or FM3_FFB_TRACE=1): ffb-trace.csv beside fm3.log, a row every
+    // 10 ms while the game drives force feedback: per block 1-5 the game's effect (type, playing, its value: the
+    // constant's magnitude or the condition's positive coefficient, -127..127, gain 0..255), what was sent to the
+    // wheel (-10000..10000) and its state (ok, rej = the wheel rejected it (code in the hr column), off = not playing);
+    // then the game's two rumble motors (0..65535, left = road / kerbs / impacts, right = engine) and the vibration
+    // sent (road, engine, classic: 0..10000). tools/analysis/ffbgraph.py draws it.
+    void StartTrace()
+    {
+        if (traceStarted)
+            return;
+        traceStarted = true;
+        // Beside fm3.log, as src/log.cpp places it (REGPU_LOG_DIR, else the working folder).
+        const char* dir = getenv("REGPU_LOG_DIR");
+        const std::string path = dir && *dir ? std::string(dir) + "/ffb-trace.csv" : std::string("ffb-trace.csv");
+        FILE* f = fopen(path.c_str(), "w");
+        if (!f)
+        {
+            Log("Wheel: force feedback trace: ffb-trace.csv could not be written");
+            return;
+        }
+        Log("Wheel: force feedback trace on: ffb-trace.csv beside fm3.log (100 rows a second)");
+        fprintf(f, "t,axis,device_gain,mode,strength,rumble_setting");
+        for (int b = 1; b <= 5; b++)
+            fprintf(f, ",b%d_type,b%d_on,b%d_game,b%d_gain,b%d_sent,b%d_state,b%d_hr", b, b, b, b, b, b, b);
+        fprintf(f, ",rumble_left,rumble_right,sine_road,sine_engine,sine_classic,sine_state\n");
+        std::thread([this, f] {
+            timeBeginPeriod(1);
+            const double start = NowMs();
+            int rows = 0;
+            for (;;)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                char line[1024];
+                int n = 0;
+                {
+                    std::lock_guard l(mutex);
+                    if (!ffInUse)
+                        continue;
+                    const auto wheels = FfWheels();
+                    const Haptic* h = !wheels.empty() && wheels[0]->haptic && wheels[0]->haptic->dev ? wheels[0]->haptic.get() : nullptr;
+                    n += snprintf(line + n, sizeof(line) - n, "%.3f,%s,%u,%s,%d,%d", (NowMs() - start) / 1000.0, h ? AxisName(h->axis) : "-",
+                                  ff.DeviceGain(), Fm2() ? "fm2" : "port", Fm2() ? cfg.fm2Strength : cfg.ffbStrength, cfg.rumble ? 1 : 0);
+                    for (uint32_t b = 1; b <= 5; b++)
+                    {
+                        const size_t i = b - 1;
+                        const bool defined = ff.Defined(b);
+                        const FfEffect e = defined ? ff.Effect(b) : FfEffect{};
+                        const bool on = ff.Active(b);
+                        const char* state = !h ? "-" : h->traceHr[i] != S_OK && FAILED(h->traceHr[i]) && !h->running[i] ? "rej"
+                                              : h->running[i] ? "ok" : "off";
+                        n += snprintf(line + n, sizeof(line) - n, ",%u,%d,%d,%u,%ld,%s,%08lX", e.type, on ? 1 : 0,
+                                      e.type == kFfConstant ? e.magnitude : e.posCoeff, e.gain, h ? long(h->traceSent[i]) : 0L, state,
+                                      h ? (unsigned long)h->traceHr[i] : 0UL);
+                    }
+                    auto sine = [&](int k) { return h && h->sineRunning[k] && h->sineMagnitude[k] != DWORD(-1) ? h->sineMagnitude[k] : DWORD(0); };
+                    n += snprintf(line + n, sizeof(line) - n, ",%u,%u,%lu,%lu,%lu,%s\n", rumbleRawLeft, rumbleRawRight, sine(0), sine(1), sine(2),
+                                  !h ? "-" : h->sineFailed ? "rej" : "ok");
+                }
+                fwrite(line, 1, size_t(n), f);
+                if (++rows % 100 == 0)
+                    fflush(f);
+            }
+        }).detach();
+    }
 
     // The FM2 playback (wheel_ffb_mode = fm2), as Forza Motorsport 2 ReGPU's input/wheel.cpp does it: a
     // thread plays every block every 2 ms; the steering force eases to each new value of the game's over
@@ -838,6 +909,10 @@ struct System::Impl
             add(DIJOFS_X);
         for (DWORD ofs : actuators)
             add(ofs);
+        // Last resorts, not listed as actuators: the steering axis and X (a G29 under G HUB listed only Y and
+        // rejected the steering force on it, 2026-12-16 player log).
+        add(steer);
+        add(DIJOFS_X);
         return out;
     }
 
@@ -1032,6 +1107,7 @@ struct System::Impl
             }
         }
         IDirectInputEffect*& fx = h->fx[i];
+        h->traceSent[i] = !play ? 0 : IsEqualGUID(guid, GUID_ConstantForce) ? cf.lMagnitude : cond.lPositiveCoefficient;
         if (!play)
         {
             if (fx && h->running[i])
@@ -1056,6 +1132,7 @@ struct System::Impl
         if (!fx)
         {
             hr = h->dev->CreateEffect(guid, &desc.e, &fx, nullptr);
+            h->traceHr[i] = hr;
             if (FAILED(hr))
             {
                 fx = nullptr;
@@ -1076,6 +1153,7 @@ struct System::Impl
         else if (params != h->sent[i])
         {
             hr = fx->SetParameters(&desc.e, DIEP_TYPESPECIFICPARAMS | (h->running[i] ? DIEP_NORESTART : 0));
+            h->traceHr[i] = hr;
             if (FAILED(hr))
             {
                 if (retry && Lost(d, hr))
@@ -1087,6 +1165,8 @@ struct System::Impl
         if (!h->running[i])
         {
             hr = fx->Start(1, 0);
+            if (FAILED(hr))
+                h->traceHr[i] = hr;
             if (FAILED(hr) && retry && Lost(d, hr))
                 return;
             h->running[i] = SUCCEEDED(hr);
@@ -1284,6 +1364,8 @@ bool System::FfSetEffect(const FfEffect& effect)
         Log("Wheel: the game drives the force feedback (XInputdFF)");
     }
     m.ffInUse = true;
+    if (m.cfg.ffbTrace || (getenv("FM3_FFB_TRACE") && *getenv("FM3_FFB_TRACE") && strcmp(getenv("FM3_FFB_TRACE"), "0")))
+        m.StartTrace();
     if (effect.type == kFfConstant)
         m.fm2Updated = NowMs();
     if (m.Fm2())
@@ -1352,6 +1434,7 @@ bool System::FfRumble(uint16_t leftMotor, uint16_t rightMotor)
     const auto wheels = m.FfWheels();
     if (wheels.empty())
         return false;
+    m.rumbleRawLeft = leftMotor, m.rumbleRawRight = rightMotor;
     if (!m.cfg.rumble)
     {
         // The rumble is switched off (wheel_rumble = 0): whatever plays stops.

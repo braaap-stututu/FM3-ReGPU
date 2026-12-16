@@ -132,6 +132,14 @@ while the game runs, because the game holds the wheel's force feedback then. The
 each call the first time (`Wheel: the game calls XInputdFFSetEffect`) and any effect the wheel
 rejects.
 
+**Force feedback log** (`wheel_ffb_trace`, or `FM3_FFB_TRACE=1`): while the game drives force feedback it
+writes `ffb-trace.csv` beside `fm3.log`, 100 rows a second (about 1 MB a minute): each effect the game
+asks for (steering force, centring spring, damper), what was sent to the wheel after the strength
+settings and whether the wheel took it, the game's two rumble motors (left: road, kerbs, impacts;
+right: engine) and the vibration played. `python -I tools/analysis/ffbgraph.py ffb-trace.csv` draws it
+as an HTML page, one lane per effect, with rejected stretches in red and a summary of what stands out
+(rumble switched off, 0% strength, rejected effects); `--from S --to S` zooms in.
+
 ### Comparing with FM2 ReGPU's force feedback
 
 **Force feedback system** (`wheel_ffb_mode`) switches between this port's playback (`port`, the
@@ -192,6 +200,7 @@ own autocentre. `wheel_report_ffb = 0` only hides it from the game.
 | `wheel_ffb_strength`, `wheel_ffb_spring_strength`, `wheel_ffb_min_strength` | 60, 100, 0 | Strength; the spring and damper's share; minimum steering force (percent) |
 | `wheel_rumble_road_strength`, `wheel_rumble_engine_strength`, `wheel_rumble_style` | 80, 50, `fine` | The rumble motors (percent of the strength) and how they play |
 | `wheel_ffb_reverse` | 0 | Reverse the steering force |
+| `wheel_ffb_trace` | 0 | Force feedback log: `ffb-trace.csv` beside `fm3.log` (`tools/analysis/ffbgraph.py` draws it) |
 | `wheel_rumble` | 1 | The game's rumble on the wheel, with either force feedback system |
 | `wheel_ffb_mode` | `port` | `fm2`: FM2 ReGPU's playback, for comparing |
 | `wheel_fm2_strength`, `wheel_fm2_spring` | 50, 50 | The `fm2` playback's strength and its spring and damper share (percent) |

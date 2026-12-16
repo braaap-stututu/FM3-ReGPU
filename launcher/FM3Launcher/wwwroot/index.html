@@ -625,6 +625,7 @@
         </div>
         </div>
         <div class="toggle-row" data-tip="For a wheel that pulls away from the centre in corners instead of towards it. Use the test below: the wheel should turn right first."><div><div class="toggle-title">Reverse steering force</div><div class="toggle-sub">If the test turns left first</div></div><button class="switch" data-flag="wheel_ffb_reverse" role="switch"></button></div>
+        <div class="toggle-row" data-tip="Writes ffb-trace.csv beside fm3.log while you play: every force feedback effect the game asks for, what was sent to the wheel and whether the wheel took it, and the game's rumble, 100 times a second (about 1 MB a minute). Send it with fm3.log when force feedback feels wrong. Off when not needed."><div><div class="toggle-title">Force feedback log</div><div class="toggle-sub">For a report: ffb-trace.csv beside fm3.log</div></div><button class="switch" data-flag="wheel_ffb_trace" role="switch"></button></div>
         <div class="buttons-row wrap"><button class="ghost small" id="wh-fftest" data-tip="Turns the wheel to the right, then to the left, with the settings above (half the game's force times the strength). Hold the wheel lightly. Not while the game runs: it holds the wheel's force feedback then.">Test force feedback</button></div>
         <div class="hint" id="wh-ff-status"></div>
 

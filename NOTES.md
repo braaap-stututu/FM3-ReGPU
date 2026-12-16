@@ -2,6 +2,22 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-16: G29 player: no kerbs / impacts; force feedback log + graph
+- The G29 player's second log (0.46.3 over their 0.45 folder): "force feedback works, but no impacts or kerbs". The log:
+  their settings are **`wheel_ffb_strength` 0% and rumble off** (`force feedback on ... 0% strength, no rumble`); in
+  FM3 the kerbs and impacts come mostly through the rumble (the game's left motor). And their G HUB driver lists
+  **only Y** as a force feedback actuator (`force feedback axes: Y; using Y`): the steering force was still rejected
+  on Y (0x80070057), and 0.46.3 had no other axis to move to.
+- `wheel_system.cpp`: the steering axis and X are now last-resort axes even when the driver doesn't list them.
+- **Force feedback log:** `wheel_ffb_trace=1` (launcher Wheel tab "Force feedback log") or `FM3_FFB_TRACE=1` writes
+  `ffb-trace.csv` beside fm3.log, 100 rows a second while the game drives force feedback (blocks 1-5: game value,
+  sent value, ok/rej/off + HRESULT; the game's rumble motors; the sines sent). `tools/analysis/ffbgraph.py` draws it
+  as HTML (lane per effect, red = rejected, summary notes; `--from/--to`). Tested with a synthetic trace in the same
+  format (no wheel here); boot with the switch on fine. docs/WHEELS.md updated.
+- `out/regpu-release` now also has `regpu-skip-present` (the Godot session's patch on main: `stage_b.cpp` needs
+  `regpu::SetSkipPresent`), applied with `GIT_CEILING_DIRECTORIES` set (inside the main repo `git apply` silently skips
+  the files). Not released yet.
+
 ### ▶ 2026-12-07: disk cleanup (user: "reduce the on disk size")
 - Deleted (all rebuildable or on GitHub): `out/perf/tour`, `out/shots`, `out/logs`, `out/ppc` (old XenonRecomp output),
   `out/ppc-rexenon-exp`, `out/installer/stage`, releases before 0.46.3 in `out/installer/dist`, build folders
