@@ -115,7 +115,8 @@ struct CarPacket
     uint32_t seq;
     uint32_t car; // the car object's guest address (stable for the race)
     float body[16];
-    uint32_t reserved[2];
+    float rotAge; // (version 2, the tick stream with FM3_LIVE_PHYSPOS: the rows' moment minus the position's, s; <= 0)
+    uint32_t reserved;
     double time;
 };
 #pragma pack(pop)
@@ -518,13 +519,14 @@ static void ScanForCamera(const uint8_t* base, const uint32_t args[7])
 static bool LiveTick()
 {
     static std::atomic<ULONGLONG> next{ 0 };
-    static std::atomic<bool> on{ false };
+    static std::atomic<bool> on{ true };
     const ULONGLONG now = GetTickCount64();
     if (now >= next.load(std::memory_order_relaxed))
     {
         next.store(now + 250, std::memory_order_relaxed);
         char v[8] = {};
-        on.store(GetEnvironmentVariableA("FM3_LIVE_TICK", v, sizeof(v)) && v[0] && v[0] != '0', std::memory_order_relaxed);
+        // (2026-12-16: on by default, with the cars' physics positions (FM3_LIVE_PHYSPOS): FM3_LIVE_TICK=0 the drawn frames as before)
+        on.store(!(GetEnvironmentVariableA("FM3_LIVE_TICK", v, sizeof(v)) && v[0] == '0'), std::memory_order_relaxed);
     }
     return on.load(std::memory_order_relaxed);
 }
@@ -742,11 +744,136 @@ void LiveResetCars()
 static void SendBrakes(uint8_t* base, SOCKET s, const Target& target, double time); // (below)
 static void DamageFrame(uint8_t* base, SOCKET s, const Target& target, double time); // (below)
 // Every known car's body and wheels (but `except`, which the caller sends itself).
-void SendKnownCars(uint8_t* base, SOCKET s, const Target& target, double time, uint32_t except)
+// FM3_LIVE_PHYSPOS (2026-12-16, on by default in the tick stream; "0" off): each car's position from its physics object at every
+// logic step (+2544, 360 a second) instead of its drawn body (car +0x10, rewritten ~125 times a second, irregularly). The
+// drawn body is an exact copy of the physics state of an earlier step (2 steps, recorded 2026-12-16), at a fixed offset in
+// the car's frame ((0, -0.30, 0.28) m on the CR-X); the physics object holds no orientation of its own at that rate. So: the
+// position from this step, the rows from the drawn body, and the step those rows belong to (found by matching the drawn
+// position against the last steps' physics positions) as rotAge, for the viewer to blend the rows between their moments.
+struct PhysTrack
+{
+    uint32_t car = 0, phys = 0;
+    float pos[24][3] = {};
+    double time[24] = {};
+    int n = 0, head = 0;
+    float off[32][3] = {};
+    int offN = 0;
+    float lastRow[3] = {};
+    double rotTime = 0.0;
+};
+static PhysTrack g_physTrack[16];
+
+static bool PhysPosOn()
+{
+    static std::atomic<ULONGLONG> next{ 0 };
+    static std::atomic<bool> on{ true };
+    const ULONGLONG now = GetTickCount64();
+    if (now >= next.load(std::memory_order_relaxed))
+    {
+        next.store(now + 250, std::memory_order_relaxed);
+        char v[8] = {};
+        on.store(!(GetEnvironmentVariableA("FM3_LIVE_PHYSPOS", v, sizeof(v)) && v[0] == '0'), std::memory_order_relaxed);
+    }
+    return on.load(std::memory_order_relaxed);
+}
+
+static float LoadF(uint8_t* base, uint32_t a)
+{
+    const uint32_t b = Load32(base, a);
+    float v;
+    memcpy(&v, &b, 4);
+    return v;
+}
+
+static float Median(float* v, int n)
+{
+    float t[32];
+    memcpy(t, v, n * sizeof(float));
+    std::sort(t, t + n);
+    return t[n / 2];
+}
+
+// (the tick stream: the car's packet body rewritten as above; false: leave it as drawn)
+static bool PhysPose(uint8_t* base, int k, double time, CarPacket& p)
+{
+    const uint32_t car = g_known[k], phys = g_knownPhys[k];
+    if (!car || phys < 0x40000000 || phys >= 0x80000000)
+        return false;
+    PhysTrack& tr = g_physTrack[k];
+    if (tr.car != car || tr.phys != phys)
+    {
+        tr = PhysTrack();
+        tr.car = car;
+        tr.phys = phys;
+    }
+    const float pp[3] = { LoadF(base, phys + 2544), LoadF(base, phys + 2548), LoadF(base, phys + 2552) };
+    if (!std::isfinite(pp[0]) || !std::isfinite(pp[1]) || !std::isfinite(pp[2]))
+        return false;
+    tr.head = (tr.head + 1) % 24;
+    memcpy(tr.pos[tr.head], pp, sizeof(pp));
+    tr.time[tr.head] = time;
+    tr.n = std::min(tr.n + 1, 24);
+    const float* b = p.body; // rows x, y, z (0-2, 4-6, 8-10), position 12-14
+    auto local = [&](const float* q, float* o) { // the drawn position minus q, in the car's frame
+        const float d[3] = { b[12] - q[0], b[13] - q[1], b[14] - q[2] };
+        for (int r = 0; r < 3; r++)
+            o[r] = b[r * 4] * d[0] + b[r * 4 + 1] * d[1] + b[r * 4 + 2] * d[2];
+    };
+    const bool fresh = memcmp(tr.lastRow, b + 12, sizeof(tr.lastRow)) != 0;
+    if (fresh && tr.n >= 4)
+    {
+        memcpy(tr.lastRow, b + 12, sizeof(tr.lastRow));
+        // the offset learnt from the usual case, 2 steps back (the median keeps the other cases out)
+        float o[3];
+        local(tr.pos[(tr.head + 22) % 24], o);
+        memcpy(tr.off[tr.offN % 32], o, sizeof(o));
+        tr.offN++;
+    }
+    if (tr.offN < 8)
+        return false;
+    const int m = std::min(tr.offN, 32);
+    float c[3];
+    for (int r = 0; r < 3; r++)
+    {
+        float v[32];
+        for (int i = 0; i < m; i++)
+            v[i] = tr.off[i][r];
+        c[r] = Median(v, m);
+    }
+    if (fresh)
+    {
+        // the step the drawn rows belong to: the one whose position, offset, lands on the drawn position
+        float best = 1e9f;
+        for (int i = 0; i < tr.n; i++)
+        {
+            const int j = (tr.head + 24 - i) % 24;
+            float o[3];
+            local(tr.pos[j], o);
+            const float e = (o[0] - c[0]) * (o[0] - c[0]) + (o[1] - c[1]) * (o[1] - c[1]) + (o[2] - c[2]) * (o[2] - c[2]);
+            if (e < best)
+            {
+                best = e;
+                tr.rotTime = tr.time[j];
+            }
+        }
+        if (best > 0.05f * 0.05f)
+            tr.rotTime = time - 2.0 / 360.0;
+    }
+    for (int i = 0; i < 3; i++)
+        p.body[12 + i] = pp[i] + b[i] * c[0] + b[4 + i] * c[1] + b[8 + i] * c[2];
+    p.rotAge = float(tr.rotTime - time);
+    p.version = 2;
+    return true;
+}
+
+void SendKnownCars(uint8_t* base, SOCKET s, const Target& target, double time, uint32_t except, bool tick = false)
 {
     static uint32_t seq = 0x80000000u;
+    const bool phys = tick && PhysPosOn();
+    int k = -1;
     for (uint32_t& car : g_known)
     {
+        k++;
         if (!car || car == except)
             continue;
         if (!CarMatrixOk(base, car))
@@ -766,6 +893,8 @@ void SendKnownCars(uint8_t* base, SOCKET s, const Target& target, double time, u
             memcpy(&p.body[i], &bits, 4);
         }
         p.time = time;
+        if (phys)
+            PhysPose(base, k, time, p);
         SendCar(base, s, target, p);
     }
     SendBrakes(base, s, target, time);
@@ -1713,6 +1842,61 @@ bool LiveRealTrackLoaded()
     return known && !g_lastUi.load();
 }
 
+// FM3_PHYS_REC=<file> (2026-12-16, research: where the logic step keeps the car's pose): from FM3_PHYS_REC_SKIP logic steps
+// on (default 3600, ~10 s), FM3_PHYS_REC_N steps (default 1800) of the player's car, each: f64 time, u32 the physics object,
+// u32 its known car, the car body's 64 bytes, the physics object's 8192 bytes and the car object's 16384 as guest memory (big-endian). With FM3_LIVE_TICK=1.
+static void RecordPhysics(uint8_t* base, double time, const float* view)
+{
+    static FILE* f = nullptr;
+    static int state = 0; // 0 not read, 1 off, 2 on, 3 done
+    static long skip = 3600, left = 1800;
+    if (state == 0)
+    {
+        char v[260] = {}, n[32] = {};
+        state = GetEnvironmentVariableA("FM3_PHYS_REC", v, sizeof(v)) && v[0] ? 2 : 1;
+        if (state == 2)
+        {
+            if (GetEnvironmentVariableA("FM3_PHYS_REC_N", n, sizeof(n)) && n[0])
+                left = atol(n);
+            if (GetEnvironmentVariableA("FM3_PHYS_REC_SKIP", n, sizeof(n)) && n[0])
+                skip = atol(n);
+            f = fopen(v, "wb");
+            state = f ? 2 : 1;
+            Log("live: physics record to %s: %s", v, f ? "open" : "FAILED");
+        }
+    }
+    if (state != 2)
+        return;
+    const uint32_t phys = g_playerPhysics.load();
+    if (phys < 0x40000000 || phys >= 0x80000000)
+        return;
+    if (skip > 0)
+    {
+        skip--;
+        return;
+    }
+    uint32_t car = 0;
+    for (int k = 0; k < 16; k++)
+        if (g_known[k] && g_knownPhys[k] == phys)
+            car = g_known[k];
+    static const uint8_t zero[64] = {};
+    fwrite(&time, 8, 1, f);
+    fwrite(view, 64, 1, f); // (the main view's camera matrix as sent, host floats)
+    fwrite(&phys, 4, 1, f);
+    fwrite(&car, 4, 1, f);
+    fwrite(car ? base + car + kCarBody : zero, 64, 1, f);
+    fwrite(base + phys, 8192, 1, f);
+    static uint8_t none[16384] = {};
+    fwrite(car ? base + car : none, 16384, 1, f); // (the car object itself)
+    if (--left <= 0)
+    {
+        fclose(f);
+        f = nullptr;
+        state = 3;
+        Log("live: physics record done");
+    }
+}
+
 void LiveCameraHandOff(uint8_t* base, uint32_t view)
 {
     const Target& target = CurrentTarget();
@@ -1785,7 +1969,8 @@ void LiveCameraHandOff(uint8_t* base, uint32_t view)
             v.seq = ++vseq;
             sendto(s, reinterpret_cast<const char*>(&v), int(sizeof(v)), 0, reinterpret_cast<const sockaddr*>(&target.addr),
                    int(sizeof(target.addr)));
-            SendKnownCars(base, s, target, p.time, 0);
+            SendKnownCars(base, s, target, p.time, 0, true);
+            RecordPhysics(base, p.time, p.view);
             // (every 2 s: how many logic steps, and on how many of them the camera and the first known car moved)
             static uint32_t ticks = 0, camMoves = 0, carMoves[16] = {};
             static float lastView[16] = {}, lastCar[16][3] = {};
