@@ -97,6 +97,27 @@ public:
     bool FfRumble(uint16_t leftMotor, uint16_t rightMotor);
     // The launcher's test (wheel_probe.cpp): the steering force to the right, then to the left.
     void FfTest();
+    // The launcher's effect test (wheel_probe.cpp): the first force feedback wheel's axes and the effects its driver
+    // lists; then effects played straight through DirectInput, outside the game's path, at fixed levels, on one axis
+    // (axisOfs, a DIJOFS_ offset; -1 = every axis) for about a second each (effect: one of FfTestEffects(), or "all"),
+    // each result (created, started, playing) logged and appended to logPath. One test at a time.
+    struct FfAxisView
+    {
+        int ofs = 0;
+        std::string name;
+        bool actuator = false; // the driver lists it as a force feedback actuator
+        bool steer = false;    // the axis the wheel steers with
+        bool used = false;     // the axis the game's effects play on
+    };
+    struct FfTestView
+    {
+        std::string wheel, error;
+        std::vector<FfAxisView> axes;
+        std::vector<std::string> effects; // the effects the driver lists (its own names)
+    };
+    FfTestView FfTestInfo();
+    static const std::vector<std::string>& FfTestEffects();
+    bool FfEffectTest(int axisOfs, const std::string& effect, const std::string& logPath);
     // The game: the FM2 playback (wheel_ffb_mode = fm2) fades the forces out while its window isn't in
     // front, as FM2 does. Off for the launcher's probe.
     void SetFocusCheck(bool on);

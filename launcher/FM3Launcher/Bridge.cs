@@ -292,6 +292,13 @@ public sealed class Bridge
                 if (Game.Running) throw new InvalidOperationException("Close the game first: it holds the wheel's force feedback while it runs.");
                 Wheel.TestForceFeedback();
                 return null;
+            case "wheel.ffinfo":
+                if (Game.Running) throw new InvalidOperationException("Close the game first: it holds the wheel's force feedback while it runs.");
+                Wheel.EffectTestInfo();
+                return null;
+            case "wheel.fftry":
+                if (Game.Running) throw new InvalidOperationException("Close the game first: it holds the wheel's force feedback while it runs.");
+                return Wheel.EffectTest(a?["axis"]?.GetValue<int>() ?? -1, Str(a, "effect"));
             // Updates from GitHub releases (Updater.cs), as in FM2's and PGR4's launchers.
             case "update.check":
                 _latest = await Updater.LatestAsync();

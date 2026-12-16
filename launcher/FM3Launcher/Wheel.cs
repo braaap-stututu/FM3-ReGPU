@@ -99,6 +99,31 @@ public static class Wheel
         }
     }
 
+    /// <summary>Where the effect test writes its results: ffb-test.log beside fm3.log.</summary>
+    public static string EffectTestLog => Path.Combine(Path.GetDirectoryName(Paths.Log)!, "ffb-test.log");
+
+    /// <summary>The effect test's axes and effects: the probe answers with a {"t":"ffinfo"} line.</summary>
+    public static void EffectTestInfo() => SendLine("ffinfo");
+
+    /// <summary>Plays one effect (or "all") on one axis offset (-1 = every axis); results stream back as log lines and go to EffectTestLog.</summary>
+    public static string EffectTest(int axis, string effect)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(effect, "^[a-z-]{1,40}$")) throw new ArgumentException("Unknown effect.");
+        Directory.CreateDirectory(Path.GetDirectoryName(EffectTestLog)!);
+        SendLine($"fftry {axis} {effect} {EffectTestLog}");
+        return EffectTestLog;
+    }
+
+    static void SendLine(string line)
+    {
+        lock (Gate)
+        {
+            if (_probe is not { HasExited: false } p) throw new InvalidOperationException("The live wheel view isn't running.");
+            try { p.StandardInput.Write(line + "\n"); p.StandardInput.Flush(); }
+            catch (IOException) { throw new InvalidOperationException("The live wheel view stopped."); }
+        }
+    }
+
     /// <summary>Stops the probe (the end of its input makes it exit).</summary>
     public static void Stop()
     {

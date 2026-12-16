@@ -8,7 +8,10 @@
 //                                  where each control of the wheel reads, and the pad the game gets
 // stdin, one line each: "key=value" sets a wheel_* setting, "." applies the settings sent since the
 // last "." (the whole set each time), "fftest" plays the steering force right then left (its log
-// lines come on stderr), "quit" (or the end of stdin) exits.
+// lines come on stderr), "ffinfo" prints {"t":"ffinfo",...} (the wheel's axes, the effects its driver
+// lists, the effect test's names), "fftry <axis offset|-1> <effect|all> <log path>" runs the effect
+// test (its result lines on stderr, "Wheel: effect test: ...", and appended to the log path), "quit"
+// (or the end of stdin) exits.
 #include "input/wheel/wheel_system.h"
 
 #include <atomic>
@@ -96,6 +99,34 @@ int ProbeMain()
             if (line == "fftest") // the launcher's Test force feedback: right, then left
             {
                 sys.FfTest();
+                continue;
+            }
+            if (line == "ffinfo") // the effect test's axes and effects: {"t":"ffinfo",...}
+            {
+                const System::FfTestView v = sys.FfTestInfo();
+                std::string s = "{\"t\":\"ffinfo\",\"wheel\":" + Esc(v.wheel) + ",\"error\":" + Esc(v.error) + ",\"axes\":[";
+                for (size_t i = 0; i < v.axes.size(); i++)
+                {
+                    const auto& a = v.axes[i];
+                    s += std::string(i ? "," : "") + "{\"ofs\":" + std::to_string(a.ofs) + ",\"name\":" + Esc(a.name) + ",\"actuator\":" +
+                         (a.actuator ? "true" : "false") + ",\"steer\":" + (a.steer ? "true" : "false") + ",\"used\":" + (a.used ? "true" : "false") + "}";
+                }
+                s += "],\"driver\":[";
+                for (size_t i = 0; i < v.effects.size(); i++)
+                    s += (i ? "," : "") + Esc(v.effects[i]);
+                s += "],\"tests\":[";
+                const auto& tests = System::FfTestEffects();
+                for (size_t i = 0; i < tests.size(); i++)
+                    s += (i ? "," : "") + Esc(tests[i]);
+                Line(s + "]}");
+                continue;
+            }
+            if (line.rfind("fftry ", 0) == 0) // "fftry <axis offset, -1 = every axis> <effect or all> <log path>"
+            {
+                char effect[64] = {};
+                int ofs = -1, used = 0;
+                if (sscanf(line.c_str() + 6, "%d %63s %n", &ofs, effect, &used) >= 2)
+                    sys.FfEffectTest(ofs, effect, used ? line.substr(6 + size_t(used)) : std::string());
                 continue;
             }
             if (line == ".")

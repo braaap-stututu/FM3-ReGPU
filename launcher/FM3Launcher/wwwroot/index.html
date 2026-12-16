@@ -629,6 +629,18 @@
         <div class="buttons-row wrap"><button class="ghost small" id="wh-fftest" data-tip="Turns the wheel to the right, then to the left, with the settings above (half the game's force times the strength). Hold the wheel lightly. Not while the game runs: it holds the wheel's force feedback then.">Test force feedback</button></div>
         <div class="hint" id="wh-ff-status"></div>
 
+        <h3 class="wh-sub">Effect test</h3>
+        <div class="hint">Plays each kind of force feedback the game uses straight on the wheel, at fixed levels (not the strengths above), about a second each, and says whether the wheel took it. Hold the wheel lightly; turn it during the spring, damper and friction tests to feel them. The results go to ffb-test.log beside fm3.log: send it with a report.</div>
+        <div class="buttons-row wrap wh-fx-row">
+          <label class="field" data-tip="The wheel's axes, as its driver lists them. The game plays its forces on the one marked 'game'; 'actuator' = the driver says it takes force feedback."><span>Axis</span><select id="wh-fx-axis"></select></label>
+        </div>
+        <div class="buttons-row wrap" id="wh-fx-buttons"></div>
+        <div class="buttons-row wrap">
+          <button class="ghost small" id="wh-fx-every" data-tip="Every effect on every axis the driver lists for force feedback, plus the steering axis. About 10 seconds per axis.">Test everything on every axis</button>
+          <button class="ghost small" id="wh-fx-open" data-tip="Opens the folder with fm3.log and ffb-test.log.">Open log folder</button>
+        </div>
+        <div class="wh-fx-results" id="wh-fx-results"></div>
+
         <h3 class="wh-sub">Pedals</h3>
         <div class="segmented" id="wh-pedals">
           <button data-v="auto" data-tip="Throttle, brake and clutch each on an axis of their own.">Separate</button>

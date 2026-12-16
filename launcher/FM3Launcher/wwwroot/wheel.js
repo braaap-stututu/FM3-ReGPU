@@ -98,6 +98,9 @@ function wheelEvent(d) {
   if (!d || !wh.shown) return
   if (d.t === "devices") {
     wh.devices = d.list || []
+    // The effect test's axes: asked again whenever the device list changes (ffinfo opens the wheel for force feedback).
+    if (wh.devices.some((x) => x.ffb)) call("wheel.ffinfo").catch((e) => { $("wh-fx-results").textContent = e.message })
+    else whFxInfo({ error: "No wheel with force feedback connected.", axes: [], tests: [] })
     if (wh.selected >= wh.devices.length) wh.selected = -1
     wh.liveFor = null
     whRenderDevices()
@@ -107,8 +110,11 @@ function wheelEvent(d) {
     if (wh.bind) whFeedBind(d)
     if (wh.cal) whFeedCal(d)
     if (!wh.frame) wh.frame = requestAnimationFrame(() => { wh.frame = 0; whRenderLive() })
+  } else if (d.t === "ffinfo") {
+    whFxInfo(d)
   } else if (d.t === "log") {
     console.log(d.line)
+    if (d.line.startsWith("Wheel: effect test: ")) return whFxResult(d.line.slice(20))
     // The force feedback test's outcome (wheel_system.cpp FfTest, OpenHaptic)
     if (/force feedback|rejected|vibration/.test(d.line)) $("wh-ff-status").textContent = d.line.replace(/^Wheel: /, "")
   }
@@ -652,6 +658,61 @@ for (const r of document.querySelectorAll("#page-wheel [data-int]")) {
 }
 $("wh-ffmode").onclick = (e) => { const b = e.target.closest("button"); if (b) whChange({ wheel_ffb_mode: b.dataset.v === "port" ? "" : b.dataset.v }) }
 $("wh-rumble").onclick = (e) => { const b = e.target.closest("button"); if (b) whChange({ wheel_rumble_style: b.dataset.v }) }
+// ---- the effect test (wheel_system.cpp FfEffectTest; results also in ffb-test.log beside fm3.log)
+
+const WH_FX_NAMES = {
+  "steer-right": "Steering force right", "steer-left": "Steering force left", spring: "Centring spring", damper: "Damper",
+  friction: "Friction", inertia: "Inertia", "rumble-road": "Road / kerb rumble", "rumble-engine": "Engine rumble", "rumble-classic": "Impact rumble",
+}
+function whFxInfo(d) {
+  const sel = $("wh-fx-axis")
+  sel.innerHTML = ""
+  for (const a of d.axes || []) {
+    const o = document.createElement("option")
+    o.value = a.ofs
+    o.textContent = a.name + [a.used && "game", a.actuator && "actuator", a.steer && "steering"].filter(Boolean).map((x) => " · " + x).join("")
+    if (a.used) o.selected = true
+    sel.appendChild(o)
+  }
+  const box = $("wh-fx-buttons")
+  box.innerHTML = ""
+  for (const t of (d.tests || []).concat(d.tests && d.tests.length ? ["all"] : [])) {
+    const b = document.createElement("button")
+    b.className = "ghost small"
+    b.textContent = t === "all" ? "Every effect on this axis" : WH_FX_NAMES[t] || t
+    b.onclick = () => whFxRun(+sel.value, t)
+    box.appendChild(b)
+  }
+  const usable = (d.axes || []).length > 0 && !d.error
+  sel.disabled = $("wh-fx-every").disabled = !usable
+  if (d.error) $("wh-fx-results").textContent = d.error
+  else if (!$("wh-fx-results").textContent || /^No wheel|^the wheel could not/.test($("wh-fx-results").textContent))
+    $("wh-fx-results").textContent = d.wheel + ": the driver lists " + ((d.driver || []).join(", ") || "no effects") + "."
+}
+function whFxRun(axis, effect) {
+  guarded(async () => {
+    $("wh-fx-results").textContent = ""
+    const path = await call("wheel.fftry", { axis, effect })
+    $("wh-fx-results").dataset.log = path || ""
+  })
+}
+function whFxResult(line) {
+  const box = $("wh-fx-results")
+  const div = document.createElement("div")
+  div.textContent = line
+  if (/: ok/.test(line)) div.className = "ok"
+  else if (/REJECTED|would not|isn't playing|no wheel|could not/.test(line)) div.className = "bad"
+  box.appendChild(div)
+  if (line.startsWith("done:") && box.dataset.log) {
+    const p = document.createElement("div")
+    p.textContent = "Saved to " + box.dataset.log
+    box.appendChild(p)
+  }
+  box.scrollTop = box.scrollHeight
+}
+$("wh-fx-every").onclick = () => whFxRun(-1, "all")
+$("wh-fx-open").onclick = () => guarded(() => call("open", "log"))
+
 $("wh-fftest").onclick = () => guarded(async () => {
   $("wh-ff-status").textContent = "Testing: the wheel turns right, then left…"
   await call("wheel.fftest")

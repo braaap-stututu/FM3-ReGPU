@@ -14,6 +14,14 @@
   sent value, ok/rej/off + HRESULT; the game's rumble motors; the sines sent). `tools/analysis/ffbgraph.py` draws it
   as HTML (lane per effect, red = rejected, summary notes; `--from/--to`). Tested with a synthetic trace in the same
   format (no wheel here); boot with the switch on fine. docs/WHEELS.md updated.
+- **Launcher effect test** (Wheel tab, under Test force feedback; user's request): the probe (`fm3.exe --wheel-probe`)
+  gets `ffinfo` (the wheel's axes with actuator / steering / game flags, the effects its driver lists) and
+  `fftry <axis|-1> <effect|all> <log>`: steering right/left, spring, damper, friction, inertia, three sines, straight
+  through DirectInput at fixed levels, ~1 s each, result per effect (create HRESULT, start, GetEffectStatus playing),
+  appended to `ffb-test.log` beside fm3.log (`Wheel.EffectTestLog`). UI: axis list, a button per effect, "every effect
+  on this axis", "everything on every axis", open log folder, coloured result lines. Checked without a wheel: the
+  probe's commands and log by hand (no-wheel path), the UI in headless Edge with a fake wheel (`out/ffb-test/
+  uicheck.html`; found and fixed the results box collapsing to 0 height in the flex column).
 - `out/regpu-release` now also has `regpu-skip-present` (the Godot session's patch on main: `stage_b.cpp` needs
   `regpu::SetSkipPresent`), applied with `GIT_CEILING_DIRECTORIES` set (inside the main repo `git apply` silently skips
   the files). Not released yet.

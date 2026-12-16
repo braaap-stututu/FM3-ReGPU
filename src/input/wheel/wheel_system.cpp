@@ -1235,6 +1235,164 @@ struct System::Impl
         }
     }
 
+    // ---- the launcher's effect test (System::FfEffectTest)
+
+    std::atomic<bool> effectTestBusy{ false };
+
+    static BOOL CALLBACK AllAxesCb(const DIDEVICEOBJECTINSTANCEW* o, void* ctx)
+    {
+        System::FfAxisView a;
+        a.ofs = int(o->dwOfs);
+        a.name = Utf8(o->tszName);
+        a.actuator = (o->dwFlags & DIDOI_FFACTUATOR) != 0;
+        static_cast<std::vector<System::FfAxisView>*>(ctx)->push_back(a);
+        return DIENUM_CONTINUE;
+    }
+    static BOOL CALLBACK EffectsCb(const DIEFFECTINFOW* e, void* ctx)
+    {
+        static_cast<std::vector<std::string>*>(ctx)->push_back(Utf8(e->tszName));
+        return DIENUM_CONTINUE;
+    }
+
+    // Under the lock: the wheel the test plays on (the first with force feedback, opened for it).
+    Dev* TestWheel(std::string& error)
+    {
+        const auto wheels = FfWheels();
+        if (wheels.empty())
+        {
+            error = "no wheel with force feedback (or force feedback is off in the settings)";
+            return nullptr;
+        }
+        if (!OpenHaptic(*wheels[0]) || !wheels[0]->haptic->dev)
+        {
+            error = "the wheel could not be opened for force feedback (another program may hold it)";
+            return nullptr;
+        }
+        return wheels[0];
+    }
+
+    System::FfTestView TestInfo()
+    {
+        System::FfTestView v;
+        Dev* d = TestWheel(v.error);
+        if (!d)
+            return v;
+        Haptic& h = *d->haptic;
+        v.wheel = d->info.name;
+        h.dev->EnumObjects(AllAxesCb, &v.axes, DIDFT_AXIS);
+        h.dev->EnumEffects(EffectsCb, &v.effects, DIEFT_ALL);
+        const Plan p = MakePlan(*d, true);
+        const DWORD steer = p.steer.axis >= 0 && p.steer.axis < d->numAxes ? kAxisOffsets[d->field[p.steer.axis]] : DWORD(DIJOFS_X);
+        for (auto& a : v.axes)
+        {
+            a.steer = DWORD(a.ofs) == steer;
+            a.used = DWORD(a.ofs) == h.axis;
+        }
+        return v;
+    }
+
+    struct TestEffect
+    {
+        const char* name;
+        const char* what;
+        int kind; // 0 constant, 1 condition, 2 periodic (sine)
+        const GUID* guid;
+        LONG level;        // -10000..10000: constant: positive = to the right (as the game's force); else magnitude / coefficient
+        DWORD periodMs;    // periodic only
+        int ms;            // how long it plays
+    };
+    static const std::vector<TestEffect>& TestEffects()
+    {
+        static const std::vector<TestEffect> list = {
+            { "steer-right", "steering force to the right, 50%", 0, &GUID_ConstantForce, 5000, 0, 700 },
+            { "steer-left", "steering force to the left, 50%", 0, &GUID_ConstantForce, -5000, 0, 700 },
+            { "spring", "centring spring, 60% (turn the wheel: it pulls back to the centre)", 1, &GUID_Spring, 6000, 0, 1500 },
+            { "damper", "damper, 60% (turn the wheel: it feels heavy when moved fast)", 1, &GUID_Damper, 6000, 0, 1500 },
+            { "friction", "friction, 60% (turn the wheel: it feels sticky)", 1, &GUID_Friction, 6000, 0, 1500 },
+            { "inertia", "inertia, 60%", 1, &GUID_Inertia, 6000, 0, 1500 },
+            { "rumble-road", "road / kerb vibration, 40 Hz, 40% (as the game's rumble, style fine)", 2, &GUID_Sine, 4000, 25, 1000 },
+            { "rumble-engine", "engine vibration, 71 Hz, 40% (style fine)", 2, &GUID_Sine, 4000, 14, 1000 },
+            { "rumble-classic", "impact vibration, 25 Hz, 60% (style classic)", 2, &GUID_Sine, 6000, 40, 1000 },
+        };
+        return list;
+    }
+
+    // Plays one effect on one axis; returns the result line. The game's own effects on that wheel are stopped first
+    // and come back at their next update.
+    std::string PlayTestEffect(const TestEffect& t, DWORD axis)
+    {
+        IDirectInputEffect* fx = nullptr;
+        HRESULT hrCreate = E_FAIL, hrStart = E_FAIL;
+        {
+            std::lock_guard l(mutex);
+            std::string error;
+            Dev* d = TestWheel(error);
+            if (!d)
+                return error;
+            Haptic& h = *d->haptic;
+            for (uint32_t i = 0; i < kFfMaxBlocks; i++)
+                if (h.fx[i] && h.running[i])
+                    h.fx[i]->Stop(), h.running[i] = false;
+            DICONSTANTFORCE cf{};
+            DICONDITION cond{};
+            DIPERIODIC per{};
+            void* params = nullptr;
+            DWORD size = 0;
+            if (t.kind == 0)
+            {
+                // DirectInput's positive magnitude pulls left on one axis (ApplyBlock); the reverse setting flips it.
+                cf.lMagnitude = (cfg.ffbReverse ? 1 : -1) * t.level;
+                params = &cf, size = sizeof(cf);
+            }
+            else if (t.kind == 1)
+            {
+                cond.lPositiveCoefficient = cond.lNegativeCoefficient = t.level;
+                cond.dwPositiveSaturation = cond.dwNegativeSaturation = DWORD(t.level);
+                params = &cond, size = sizeof(cond);
+            }
+            else
+            {
+                per.dwMagnitude = DWORD(t.level);
+                per.dwPeriod = t.periodMs * 1000;
+                params = &per, size = sizeof(per);
+            }
+            EffectDesc desc(axis, params, size);
+            hrCreate = h.dev->CreateEffect(*t.guid, &desc.e, &fx, nullptr);
+            if (FAILED(hrCreate))
+                fx = nullptr;
+            else
+                hrStart = fx->Start(1, 0);
+        }
+        char line[256];
+        if (!fx)
+        {
+            snprintf(line, sizeof(line), "REJECTED: the wheel would not create it (0x%08lX%s)", hrCreate,
+                     hrCreate == DIERR_INVALIDPARAM ? ", invalid parameters: not on this axis" : hrCreate == DIERR_DEVICEFULL ? ", device full" : "");
+            return line;
+        }
+        Sleep(120);
+        DWORD status = 0;
+        HRESULT hrStatus;
+        {
+            std::lock_guard l(mutex);
+            hrStatus = fx->GetEffectStatus(&status);
+        }
+        Sleep(DWORD(std::max(0, t.ms - 120)));
+        {
+            std::lock_guard l(mutex);
+            fx->Stop();
+            fx->Unload();
+            fx->Release();
+        }
+        if (FAILED(hrStart))
+            snprintf(line, sizeof(line), "created, but would not start (0x%08lX)", hrStart);
+        else if (SUCCEEDED(hrStatus))
+            snprintf(line, sizeof(line), "%s", (status & DIEGES_PLAYING) ? "ok: playing" : "created and started, but the wheel says it isn't playing");
+        else
+            snprintf(line, sizeof(line), "ok: started (the wheel didn't say whether it plays: 0x%08lX)", hrStatus);
+        return line;
+    }
+
     int SourceIndex(const Dev* d)
     {
         for (size_t i = 0; i < devs.size(); i++)
@@ -1495,6 +1653,101 @@ void System::FfTest()
         step(0, false);
         Log("Wheel: force feedback test done");
     }).detach();
+}
+
+System::FfTestView System::FfTestInfo()
+{
+    std::lock_guard l(impl_->mutex);
+    return impl_->TestInfo();
+}
+
+const std::vector<std::string>& System::FfTestEffects()
+{
+    static const std::vector<std::string> names = [] {
+        std::vector<std::string> v;
+        for (const auto& t : Impl::TestEffects())
+            v.push_back(t.name);
+        return v;
+    }();
+    return names;
+}
+
+bool System::FfEffectTest(int axisOfs, const std::string& effect, const std::string& logPath)
+{
+    Impl& m = *impl_;
+    if (m.effectTestBusy.exchange(true))
+    {
+        Log("Wheel: effect test: one is already running");
+        return false;
+    }
+    std::thread([this, axisOfs, effect, logPath] {
+        Impl& m = *impl_;
+        FILE* f = logPath.empty() ? nullptr : fopen(logPath.c_str(), "a");
+        auto out = [&](const std::string& s) {
+            Log("Wheel: effect test: %s", s.c_str());
+            if (f)
+                fprintf(f, "%s\n", s.c_str()), fflush(f);
+        };
+        const FfTestView info = FfTestInfo();
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        char head[160];
+        snprintf(head, sizeof(head), "=== %04u-%02u-%02u %02u:%02u:%02u: %s on %s", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute,
+                 st.wSecond, effect.c_str(), axisOfs < 0 ? "every axis" : "one axis");
+        out(head);
+        if (!info.error.empty())
+        {
+            out(info.error);
+            if (f)
+                fclose(f);
+            m.effectTestBusy = false;
+            return;
+        }
+        {
+            const Config c = GetConfig();
+            out("wheel: " + info.wheel + (c.ffbReverse ? " (reverse steering force on)" : ""));
+            std::string axes;
+            for (const auto& a : info.axes)
+                axes += (axes.empty() ? "" : "; ") + a.name + " (offset " + std::to_string(a.ofs) + (a.actuator ? ", force feedback actuator" : "") +
+                        (a.steer ? ", steering" : "") + (a.used ? ", the game's force axis" : "") + ")";
+            out("axes: " + (axes.empty() ? std::string("none listed") : axes));
+            std::string fx;
+            for (const auto& e : info.effects)
+                fx += (fx.empty() ? "" : ", ") + e;
+            out("effects the driver lists: " + (fx.empty() ? std::string("none") : fx));
+            out("levels are fixed (not the strength settings); each effect plays about a second");
+        }
+        std::vector<FfAxisView> axes;
+        for (const auto& a : info.axes)
+            if (axisOfs < 0 ? (a.actuator || a.steer) : a.ofs == axisOfs)
+                axes.push_back(a);
+        if (axes.empty())
+        {
+            FfAxisView a;
+            a.ofs = axisOfs < 0 ? int(DIJOFS_X) : axisOfs;
+            a.name = "offset " + std::to_string(a.ofs);
+            axes.push_back(a);
+        }
+        int ok = 0, total = 0;
+        for (const auto& a : axes)
+            for (const auto& t : Impl::TestEffects())
+            {
+                if (effect != "all" && effect != t.name)
+                    continue;
+                const std::string r = m.PlayTestEffect(t, DWORD(a.ofs));
+                total++;
+                ok += r.rfind("ok", 0) == 0;
+                out(a.name + " | " + t.name + " (" + t.what + "): " + r);
+                Sleep(250);
+            }
+        char done[96];
+        snprintf(done, sizeof(done), "done: %d of %d played", ok, total);
+        out(done);
+        if (f)
+            fclose(f);
+        m.effectTestBusy = false;
+    }).detach();
+    return true;
 }
 
 void System::Snapshot(uint32_t& serial, std::vector<DeviceView>& devices, std::vector<RawView>& raw, PlanView& plan, Pad& pad,
