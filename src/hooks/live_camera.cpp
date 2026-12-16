@@ -531,6 +531,28 @@ static bool LiveTick()
     return on.load(std::memory_order_relaxed);
 }
 
+// (2026-12-16) The tick stream only while the player's physics clock (+2704, 1 s a second in a race) moves: paused, before the
+// start, in the menus and replays the drawn frames as before. Paused, the logic thread's camera went on moving (the viewer showed
+// another place behind the pause menu than the 60 Hz path's in-car view).
+static std::atomic<ULONGLONG> g_physMovedMs{ 0 };
+static void NotePhysClock(uint8_t* base)
+{
+    static uint32_t last = 0;
+    const uint32_t ph = g_playerPhysics.load();
+    if (ph < 0x40000000 || ph >= 0x80000000)
+        return;
+    const uint32_t c = Load32(base, ph + 2704);
+    if (c != last)
+    {
+        last = c;
+        g_physMovedMs.store(GetTickCount64(), std::memory_order_relaxed);
+    }
+}
+static bool LiveTickActive()
+{
+    return LiveTick() && GetTickCount64() - g_physMovedMs.load(std::memory_order_relaxed) < 100;
+}
+
 // The frame's drawn camera ("FM3V") from a main-view render object, when it changed (2026-11-27: shared by the car
 // draws and the main view's set-up, LiveMainViewSetUp).
 bool SendDrawnView(uint8_t* base, SOCKET s, const Target& target, uint32_t view, double time)
@@ -1512,7 +1534,7 @@ void LiveMainViewSetUp(uint8_t* base, const uint32_t regs[8])
     if (s == INVALID_SOCKET)
         return;
     const double time = Seconds();
-    if (!LiveTick())
+    if (!LiveTickActive())
     {
         SendDrawnView(base, s, target, view, time);
         SendKnownCars(base, s, target, time, 0);
@@ -1621,7 +1643,7 @@ void LiveCarDrawn(uint8_t* base, uint32_t car, const uint32_t args[7])
     // behind the director by the time the render thread draws. Sent as "FM3V" (the camera packet's layout) whenever it
     // changes, so a viewer gets cars and camera from the same frame; the camera hand-off's "FM3C" runs ahead of both (on
     // the logic thread at 360 Hz), which shook the cars against the camera.
-    const bool tick = LiveTick(); // (FM3_LIVE_TICK: camera and cars from the logic thread instead)
+    const bool tick = LiveTickActive(); // (FM3_LIVE_TICK: camera and cars from the logic thread instead)
     if (const uint32_t view = args[6]; !tick && view >= 0x40000000 && view < 0x80000000)
         if (SendDrawnView(base, s, target, view, p.time))
             SendKnownCars(base, s, target, p.time, car); // (a new frame: the cars it does not draw, e.g. the player's in the cockpit)
@@ -1951,7 +1973,8 @@ void LiveCameraHandOff(uint8_t* base, uint32_t view)
     // (Non-blocking and fire-and-forget: nobody listening, or a full buffer, costs nothing but the send call.)
     sendto(s, reinterpret_cast<const char*>(&p), int(sizeof(p)), 0, reinterpret_cast<const sockaddr*>(&target.addr),
            int(sizeof(target.addr)));
-    if (LiveTick())
+    NotePhysClock(base);
+    if (LiveTickActive())
     {
         // (FM3_LIVE_TICK) the frame from this logic step: the main view's camera as "FM3V", then every known car
         uint32_t main = g_tickDirector.load();
