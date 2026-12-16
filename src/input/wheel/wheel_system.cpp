@@ -130,8 +130,18 @@ struct Haptic
             if (f) { f->Stop(); f->Unload(); f->Release(); f = nullptr; }
         if (dev)
         {
+            // OpenHaptic turned the driver's centring spring off; give it back (G HUB's and other drivers'
+            // spring stayed off after the launcher's wheel view had held the wheel, 0.46.4).
+            DIPROPDWORD ac{};
+            ac.diph.dwSize = sizeof(ac);
+            ac.diph.dwHeaderSize = sizeof(DIPROPHEADER);
+            ac.diph.dwHow = DIPH_DEVICE;
+            ac.dwData = DIPROPAUTOCENTER_ON;
             dev->SendForceFeedbackCommand(DISFFC_STOPALL);
+            dev->SendForceFeedbackCommand(DISFFC_RESET);
+            dev->SetProperty(DIPROP_AUTOCENTER, &ac.diph);
             dev->Unacquire();
+            dev->SetProperty(DIPROP_AUTOCENTER, &ac.diph);
             dev->Release();
         }
     }
@@ -1652,6 +1662,13 @@ void System::FfTest()
             }
         step(0, false);
         Log("Wheel: force feedback test done");
+        // Only the launcher's probe runs this test: let the wheel go again (its own centring spring back).
+        Sleep(300);
+        {
+            std::lock_guard l(impl_->mutex);
+            impl_->ffInUse = false;
+        }
+        FfRelease();
     }).detach();
 }
 
@@ -1659,6 +1676,18 @@ System::FfTestView System::FfTestInfo()
 {
     std::lock_guard l(impl_->mutex);
     return impl_->TestInfo();
+}
+
+void System::FfRelease()
+{
+    Impl& m = *impl_;
+    std::lock_guard l(m.mutex);
+    for (auto& d : m.devs)
+        if (d->haptic)
+        {
+            d->haptic.reset();
+            Log("Wheel: force feedback on \"%s\" released", d->info.name.c_str());
+        }
 }
 
 const std::vector<std::string>& System::FfTestEffects()
@@ -1700,6 +1729,7 @@ bool System::FfEffectTest(int axisOfs, const std::string& effect, const std::str
             out(info.error);
             if (f)
                 fclose(f);
+            FfRelease();
             m.effectTestBusy = false;
             return;
         }
@@ -1715,6 +1745,12 @@ bool System::FfEffectTest(int axisOfs, const std::string& effect, const std::str
             for (const auto& e : info.effects)
                 fx += (fx.empty() ? "" : ", ") + e;
             out("effects the driver lists: " + (fx.empty() ? std::string("none") : fx));
+            char set[200];
+            snprintf(set, sizeof(set), "settings: %s playback, strength %d%%%s, rumble %s", c.ffbMode == "fm2" ? "FM2 ReGPU" : "this port's",
+                     c.ffbMode == "fm2" ? c.fm2Strength : c.ffbStrength,
+                     (c.ffbMode == "fm2" ? c.fm2Strength : c.ffbStrength) == 0 ? " (NO force in the game: raise Strength)" : "",
+                     c.rumble ? "on" : "off (no kerbs, road or impacts in the game)");
+            out(set);
             out("levels are fixed (not the strength settings); each effect plays about a second");
         }
         std::vector<FfAxisView> axes;
@@ -1745,6 +1781,7 @@ bool System::FfEffectTest(int axisOfs, const std::string& effect, const std::str
         out(done);
         if (f)
             fclose(f);
+        FfRelease(); // the probe lets the wheel go again between tests
         m.effectTestBusy = false;
     }).detach();
     return true;

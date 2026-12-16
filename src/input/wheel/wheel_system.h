@@ -116,6 +116,9 @@ public:
         std::vector<std::string> effects; // the effects the driver lists (its own names)
     };
     FfTestView FfTestInfo();
+    // Lets go of every wheel held for force feedback (the launcher's probe, after a test or the info: so the
+    // wheel's own centring spring and other programs get it back). The next effect opens it again.
+    void FfRelease();
     static const std::vector<std::string>& FfTestEffects();
     bool FfEffectTest(int axisOfs, const std::string& effect, const std::string& logPath);
     // The game: the FM2 playback (wheel_ffb_mode = fm2) fades the forces out while its window isn't in

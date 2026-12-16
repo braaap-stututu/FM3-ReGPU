@@ -104,6 +104,7 @@ int ProbeMain()
             if (line == "ffinfo") // the effect test's axes and effects: {"t":"ffinfo",...}
             {
                 const System::FfTestView v = sys.FfTestInfo();
+                sys.FfRelease(); // reading the info must not hold the wheel (G HUB's spring went off while the tab was open)
                 std::string s = "{\"t\":\"ffinfo\",\"wheel\":" + Esc(v.wheel) + ",\"error\":" + Esc(v.error) + ",\"axes\":[";
                 for (size_t i = 0; i < v.axes.size(); i++)
                 {

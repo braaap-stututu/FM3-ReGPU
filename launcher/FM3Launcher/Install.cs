@@ -520,11 +520,13 @@ public static class Xex
 /// <summary>Starting the game, as play.cmd does.</summary>
 public static class Game
 {
+    // The Wheel tab's live view is fm3.exe --wheel-probe: not the game (0.46.4 called it the game, so the effect
+    // test refused to run while the tab was open).
     public static bool Running => Platform.Linux
         ? Process.GetProcesses().Any(p => { try { return p.ProcessName is "fm3.exe" or "fm3"; } catch { return false; } })
         : Process.GetProcessesByName("fm3").Any(p =>
     {
-        try { return string.Equals(p.MainModule?.FileName, Paths.Exe, StringComparison.OrdinalIgnoreCase); }
+        try { return !Wheel.IsProbe(p.Id) && string.Equals(p.MainModule?.FileName, Paths.Exe, StringComparison.OrdinalIgnoreCase); }
         catch { return true; } // can't look inside: assume it is ours
     });
 

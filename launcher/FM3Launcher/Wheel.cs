@@ -56,6 +56,17 @@ public static class Wheel
 
     // ---- the live view
 
+    /// <summary>The live wheel view's process id (it is fm3.exe too: Game.Running must not count it as the game).</summary>
+    public static bool IsProbe(int id)
+    {
+        lock (Gate)
+        {
+            try { if (_probe is { HasExited: false } p && p.Id == id) return true; } catch { }
+            return Stopping.Contains(id);
+        }
+    }
+    static readonly HashSet<int> Stopping = []; // probes told to exit, until they have
+
     static string ProbeExe => Environment.GetEnvironmentVariable("FM3_WHEEL_PROBE") is { Length: > 0 } p ? p : Paths.Exe;
 
     /// <summary>Starts the probe (if it isn't running) with the saved settings; each line it prints goes to onLine.</summary>
@@ -132,10 +143,13 @@ public static class Wheel
             var p = _probe;
             _probe = null;
             if (p is null) return;
+            int id = -1;
+            try { id = p.Id; Stopping.Add(id); } catch { }
             try { p.StandardInput.Close(); } catch { }
             _ = Task.Run(() =>
             {
-                try { if (!p.WaitForExit(2000)) p.Kill(); } catch { }
+                try { if (!p.WaitForExit(2000)) p.Kill(); p.WaitForExit(2000); } catch { }
+                lock (Gate) Stopping.Remove(id);
                 p.Dispose();
             });
         }

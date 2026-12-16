@@ -2,6 +2,21 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-16: G29 player on 0.46.4: "nothing works", "says the game is running", "G HUB's force stops when the launcher opens"
+- Their ffb-trace.csv (50 s) and log: strength **0%** in every row and rumble off, so every force went out as 0 (constant
+  force on X: ok, conditions not played); axis Y rejected, X took the effects. The 0% is their setting (nothing in the
+  launcher or installer writes it); tell them to raise Strength and turn Rumble on.
+- Bug 1: the launcher's `Game.Running` counted the Wheel tab's own probe (`fm3.exe --wheel-probe`, same exe) as the
+  game, so the effect test and the old Test button refused ("Close the game first") whenever the tab was open. Fixed:
+  `Wheel.IsProbe(id)` (the live probe and ones still exiting) skipped.
+- Bug 2: the tab asks the probe for `ffinfo` as soon as it sees a force feedback wheel; that opened the wheel for force
+  feedback (exclusive, `DIPROP_AUTOCENTER` off, `DISFFC_RESET`) and held it while the tab was open, and nothing turned
+  autocenter back on: G HUB's centring spring stopped. Fixed: `System::FfRelease()` after ffinfo, the effect test and
+  the old test (probe only); `~Haptic` now stops, resets, and sets autocenter on before and after Unacquire (the game's
+  exit too).
+- Wheel tab: warning under Strength at 0%; the effect test log has a `settings:` line (playback, strength, rumble).
+- Built `build\release` + launcher, probe checked without a wheel (error path, no crash). Not tested on a real wheel.
+
 ### ▶ 2026-12-16: release 0.46.4-beta (user: "Push and release please")
 - 0.46.3 + the force feedback log, the launcher effect test and X as a last-resort force axis (below); also carries the
   Godot session's main commits since 0.46.3 (live stream, stage B, Godot window / in process), all off unless their

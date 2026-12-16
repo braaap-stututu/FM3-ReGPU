@@ -630,6 +630,8 @@ function whRenderOptions() {
     if (document.activeElement !== r) r.value = v
     $(r.id + "-v").textContent = v + "%"
   }
+  const fm2 = whGet("wheel_ffb_mode") === "fm2"
+  $("wh-ffs-warn").hidden = !whFlag("wheel_ffb") || (parseInt(whGet(fm2 ? "wheel_fm2_strength" : "wheel_ffb_strength"), 10) || 0) > 0
   whSeg("wh-rumble", "wheel_rumble_style")
   whSeg("wh-ffmode", "wheel_ffb_mode")
   const fm2 = whGet("wheel_ffb_mode") === "fm2"

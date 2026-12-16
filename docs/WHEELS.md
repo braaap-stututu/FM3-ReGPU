@@ -132,12 +132,16 @@ while the game runs, because the game holds the wheel's force feedback then. The
 each call the first time (`Wheel: the game calls XInputdFFSetEffect`) and any effect the wheel
 rejects.
 
-**Effect test** (under the test button): with the game closed, plays each kind of force the game uses
+**Effect test** (under the test button): with the game closed (the tab's own live view is not counted as
+the game since 0.46.5), plays each kind of force the game uses
 (steering force right and left, centring spring, damper, friction, inertia, and the three rumble
 vibrations) straight on the wheel through DirectInput, at fixed levels, about a second each, on the axis
 picked in the list (the one the game uses is marked *game*; *actuator* = the driver says it takes force
 feedback), or every effect on every such axis. Each line says whether the wheel created, started and
-played it (a rejection shows its code); the lines also go to `ffb-test.log` beside `fm3.log`, with the
+played it (a rejection shows its code); the log also names the strength and rumble settings and warns at
+0% strength. The live view holds the wheel only while a test plays: afterwards (and after reading the
+wheel's axes) it lets go and turns the driver's own centring spring back on, as the game does when it
+exits. The lines also go to `ffb-test.log` beside `fm3.log`, with the
 wheel's axes and the effects its driver lists. (`fm3.exe --wheel-probe` commands `ffinfo` and
 `fftry <axis offset|-1> <effect|all> <log path>`.)
 
