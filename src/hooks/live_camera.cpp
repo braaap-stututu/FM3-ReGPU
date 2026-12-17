@@ -782,6 +782,8 @@ struct PhysTrack
     int offN = 0;
     float lastRow[3] = {};
     double rotTime = 0.0;
+    float c[3] = {}; // (the learnt offset, drawn body minus physics position in the car's frame: PhysOnly)
+    bool cOk = false;
 };
 static PhysTrack g_physTrack[16];
 
@@ -862,6 +864,8 @@ static bool PhysPose(uint8_t* base, int k, double time, CarPacket& p)
             v[i] = tr.off[i][r];
         c[r] = Median(v, m);
     }
+    memcpy(tr.c, c, sizeof(c));
+    tr.cOk = true;
     if (fresh)
     {
         // the step the drawn rows belong to: the one whose position, offset, lands on the drawn position
@@ -923,6 +927,47 @@ static bool PhysPose(uint8_t* base, int k, double time, CarPacket& p)
     return true;
 }
 
+// (2026-12-17) A known car the game no longer draws (its drawn body matrix stops being one: culled, e.g. beyond the
+// visibility cell the camera is in) is sent from its physics object alone: the rotation at +5728 (third row negated)
+// and the position +2544 plus the offset learnt while it was drawn. It was forgotten instead: on PGR3's London, imported,
+// six of eight AI cars dropped out of the stream at one spot of the lap while they raced on (the game's HUD: all eight).
+static bool PhysOnly(uint8_t* base, int k, double time, CarPacket& p)
+{
+    const uint32_t car = g_known[k], phys = g_knownPhys[k];
+    if (!car || phys < 0x40000000 || phys >= 0x80000000)
+        return false;
+    const PhysTrack& tr = g_physTrack[k];
+    if (tr.car != car || tr.phys != phys || !tr.cOk)
+        return false;
+    const float pp[3] = { LoadF(base, phys + 2544), LoadF(base, phys + 2548), LoadF(base, phys + 2552) };
+    float rows[12] = {};
+    for (int r = 0; r < 3; r++)
+        for (int i = 0; i < 3; i++)
+            rows[r * 4 + i] = (r == 2 ? -1.0f : 1.0f) * LoadF(base, phys + 5728 + r * 16 + i * 4);
+    for (int r = 0; r < 3; r++)
+    {
+        const float* a = rows + r * 4;
+        const float len = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+        if (!std::isfinite(len) || std::fabs(len - 1.0f) > 1e-3f)
+            return false;
+    }
+    for (int i = 0; i < 3; i++)
+        if (!std::isfinite(pp[i]) || std::fabs(pp[i]) > 1e5f)
+            return false;
+    for (int i = 0; i < 16; i++)
+        p.body[i] = 0.0f;
+    for (int r = 0; r < 3; r++)
+        for (int i = 0; i < 3; i++)
+            p.body[r * 4 + i] = rows[r * 4 + i];
+    for (int i = 0; i < 3; i++)
+        p.body[12 + i] = pp[i] + rows[i] * tr.c[0] + rows[4 + i] * tr.c[1] + rows[8 + i] * tr.c[2];
+    p.body[15] = 1.0f;
+    p.rotAge = 0.0f;
+    p.version = 2;
+    p.time = time;
+    return true;
+}
+
 void SendKnownCars(uint8_t* base, SOCKET s, const Target& target, double time, uint32_t except, bool tick = false)
 {
     static uint32_t seq = 0x80000000u;
@@ -935,6 +980,18 @@ void SendKnownCars(uint8_t* base, SOCKET s, const Target& target, double time, u
             continue;
         if (!CarMatrixOk(base, car))
         {
+            if (phys)
+            {
+                CarPacket q = {};
+                memcpy(q.magic, "FM3K", 4);
+                q.seq = ++seq;
+                q.car = car;
+                if (PhysOnly(base, k, time, q))
+                {
+                    SendCar(base, s, target, q);
+                    continue;
+                }
+            }
             Log("live: car %08X forgotten (its body matrix is no longer one)", car);
             car = 0;
             continue;
