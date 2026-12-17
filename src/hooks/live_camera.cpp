@@ -2070,9 +2070,32 @@ void LiveCameraHandOff(uint8_t* base, uint32_t view)
             Packet v = p;
             memcpy(v.magic, "FM3V", 4);
             v.seq = ++vseq;
+            // (2026-12-17) the step's own moment, not the moment it was sent: the logic steps reach this point in bursts
+            // (host times 2.5-3.06 ms apart for 5-95 %, only 5 % within 0.05 ms of 1/360 s), and the viewer interpolates and
+            // extrapolates by these times. A step clock: +1/360 s a step, pulled 0.2 % a step towards the host clock (no
+            // drift), started again after a pause or a gap over 50 ms. FM3_LIVE_STEPTIME=0: the host time as before.
+            {
+                static double stepT = 0.0;
+                static std::atomic<ULONGLONG> stNext{ 0 };
+                static std::atomic<bool> stOn{ true };
+                if (const ULONGLONG nowMs = GetTickCount64(); nowMs >= stNext.load(std::memory_order_relaxed))
+                {
+                    stNext.store(nowMs + 250, std::memory_order_relaxed);
+                    char ev[8] = {};
+                    stOn.store(!(GetEnvironmentVariableA("FM3_LIVE_STEPTIME", ev, sizeof(ev)) && ev[0] == '0'), std::memory_order_relaxed);
+                }
+                if (stOn.load(std::memory_order_relaxed))
+                {
+                    stepT += 1.0 / 360.0;
+                    if (std::fabs(stepT - p.time) > 0.05)
+                        stepT = p.time;
+                    stepT += 0.002 * (p.time - stepT);
+                    v.time = stepT;
+                }
+            }
             sendto(s, reinterpret_cast<const char*>(&v), int(sizeof(v)), 0, reinterpret_cast<const sockaddr*>(&target.addr),
                    int(sizeof(target.addr)));
-            SendKnownCars(base, s, target, p.time, 0, true);
+            SendKnownCars(base, s, target, v.time, 0, true);
             RecordPhysics(base, p.time, p.view);
             // (every 2 s: how many logic steps, and on how many of them the camera and the first known car moved)
             static uint32_t ticks = 0, camMoves = 0, carMoves[16] = {};
