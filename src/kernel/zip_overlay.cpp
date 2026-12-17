@@ -280,19 +280,34 @@ std::vector<uint8_t> ReadMod(const ModFile& m)
     return std::vector<uint8_t>{ std::istreambuf_iterator<char>(in), {} };
 }
 
-// The mods' files for one zip, in apply order (mods by name; a later mod wins).
+// The mods' files for one zip, in apply order (mods by name; a later mod wins). Installed DLC packages come
+// first (2026-12-17): a finished package (<user>\dlc\<pkg> with <pkg>.license) may carry <pkg>\overlay\game\...
+// laid out as a mod, e.g. the name tables of an imported track (overlay\game\media\stringtables\en.zip\
+// Environments.str: frame-ir tools/import_dlc.py), which the game does not take from a package's own
+// StringTables_pri_<n>.zip of ours.
 std::vector<ModFile> ModFiles(const std::string& zip)
 {
     std::vector<ModFile> files;
     std::error_code ec;
-    const fs::path mods = UserDir() / "mods";
-    if (!fs::is_directory(mods, ec))
-        return files;
     std::vector<fs::path> dirs;
+    {
+        std::vector<fs::path> pkgs;
+        for (const auto& e : fs::directory_iterator(DlcDir(), ec))
+            if (e.is_directory(ec) && fs::exists(DlcDir() / (e.path().filename().string() + ".license"), ec) &&
+                fs::is_directory(e.path() / "overlay", ec))
+                pkgs.push_back(e.path() / "overlay");
+        std::sort(pkgs.begin(), pkgs.end());
+        dirs = pkgs;
+    }
+    const fs::path mods = UserDir() / "mods";
+    if (!fs::is_directory(mods, ec) && dirs.empty())
+        return files;
+    std::vector<fs::path> modDirs;
     for (const auto& e : fs::directory_iterator(mods, ec))
         if (e.is_directory(ec) && e.path().filename().string()[0] != '_' && e.path().filename().string()[0] != '.')
-            dirs.push_back(e.path());
-    std::sort(dirs.begin(), dirs.end());
+            modDirs.push_back(e.path());
+    std::sort(modDirs.begin(), modDirs.end());
+    dirs.insert(dirs.end(), modDirs.begin(), modDirs.end());
     for (const fs::path& dir : dirs)
     {
         // The zip's folder inside the mod, matched case-insensitively: <mod>\game\media\ui.zip\...
