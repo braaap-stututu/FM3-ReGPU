@@ -993,6 +993,33 @@ void SendKnownCars(uint8_t* base, SOCKET s, const Target& target, double time, u
                 }
             }
             Log("live: car %08X forgotten (its body matrix is no longer one)", car);
+            {
+                // (2026-12-17: what the game leaves in a car it takes out of a race, once per car: imported tracks with
+                // generated AI lines lose AI cars mid-race, IMPORT-INGAME.md "AI stops")
+                static uint32_t dumped[16] = {};
+                bool seen = false;
+                for (uint32_t d : dumped)
+                    seen = seen || d == car;
+                if (!seen)
+                {
+                    for (uint32_t& d : dumped)
+                        if (!d)
+                        {
+                            d = car;
+                            break;
+                        }
+                    float m[16];
+                    for (int i = 0; i < 16; i++)
+                        m[i] = LoadF(base, car + kCarBody + i * 4);
+                    const uint32_t ph = g_knownPhys[k];
+                    Log("live: car %08X out: body rows (%g %g %g %g) (%g %g %g %g) (%g %g %g %g) (%g %g %g %g)", car, m[0], m[1], m[2],
+                        m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+                    if (ph >= 0x40000000 && ph < 0x80000000)
+                        Log("live: car %08X out: physics %08X position (%g %g %g) row0 (%g %g %g) clock %g", car, ph, LoadF(base, ph + 2544),
+                            LoadF(base, ph + 2548), LoadF(base, ph + 2552), LoadF(base, ph + 5728), LoadF(base, ph + 5732),
+                            LoadF(base, ph + 5736), LoadF(base, ph + 2704));
+                }
+            }
             car = 0;
             continue;
         }
