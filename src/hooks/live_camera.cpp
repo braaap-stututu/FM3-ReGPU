@@ -881,9 +881,44 @@ static bool PhysPose(uint8_t* base, int k, double time, CarPacket& p)
         if (best > 0.05f * 0.05f)
             tr.rotTime = time - 2.0 / 360.0;
     }
+    // (2026-12-17) the body's orientation at this step: the physics object's rotation at +5728 (3 rows of 4 floats, 16
+    // bytes apart; a copy at +6768), changing on every step; the drawn rows are exactly it 2 steps later with the third
+    // row negated (FM3_PHYS_REC recording, 1,800 steps of a race: error 0). FM3_LIVE_PHYSROT=0: the drawn rows as before.
+    static std::atomic<ULONGLONG> rotNext{ 0 };
+    static std::atomic<bool> rotOn{ true };
+    if (const ULONGLONG now = GetTickCount64(); now >= rotNext.load(std::memory_order_relaxed))
+    {
+        rotNext.store(now + 250, std::memory_order_relaxed);
+        char v[8] = {};
+        rotOn.store(!(GetEnvironmentVariableA("FM3_LIVE_PHYSROT", v, sizeof(v)) && v[0] == '0'), std::memory_order_relaxed);
+    }
+    float rows[12];
+    bool rotOk = rotOn.load(std::memory_order_relaxed);
+    if (rotOk)
+    {
+        for (int r = 0; r < 3; r++)
+            for (int i = 0; i < 3; i++)
+                rows[r * 4 + i] = (r == 2 ? -1.0f : 1.0f) * LoadF(base, phys + 5728 + r * 16 + i * 4);
+        for (int r = 0; r < 3 && rotOk; r++)
+        {
+            const float* a = rows + r * 4;
+            const float len = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+            rotOk = std::isfinite(len) && std::fabs(len - 1.0f) < 1e-3f;
+        }
+        rotOk = rotOk && std::fabs(rows[0] * rows[4] + rows[1] * rows[5] + rows[2] * rows[6]) < 1e-3f;
+    }
+    const float* rb = rotOk ? rows : b;
     for (int i = 0; i < 3; i++)
-        p.body[12 + i] = pp[i] + b[i] * c[0] + b[4 + i] * c[1] + b[8 + i] * c[2];
-    p.rotAge = float(tr.rotTime - time);
+        p.body[12 + i] = pp[i] + rb[i] * c[0] + rb[4 + i] * c[1] + rb[8 + i] * c[2];
+    if (rotOk)
+    {
+        for (int r = 0; r < 3; r++)
+            for (int i = 0; i < 3; i++)
+                p.body[r * 4 + i] = rows[r * 4 + i];
+        p.rotAge = 0.0f;
+    }
+    else
+        p.rotAge = float(tr.rotTime - time);
     p.version = 2;
     return true;
 }
@@ -1910,6 +1945,51 @@ static void RecordPhysics(uint8_t* base, double time, const float* view)
     fwrite(base + phys, 8192, 1, f);
     static uint8_t none[16384] = {};
     fwrite(car ? base + car : none, 16384, 1, f); // (the car object itself)
+    // (2026-12-17, the body's orientation at the logic rate: not in the 8 KB above) FM3_PHYS_REC_PTRS=<n>: also the
+    // physics object's next 24 KB, and 2 KB at each of the first n distinct heap pointers found in the physics and car
+    // objects at the first recorded step (the list fixed for the whole record, written once in front of each step's
+    // blocks: u32 n, n x u32 address, then n x 2048 bytes)
+    static int ptrN = -1;
+    static uint32_t ptrs[256];
+    if (ptrN < 0)
+    {
+        char n[32] = {};
+        int want = GetEnvironmentVariableA("FM3_PHYS_REC_PTRS", n, sizeof(n)) && n[0] ? atoi(n) : 0;
+        want = want < 0 ? 0 : want > 256 ? 256 : want;
+        ptrN = 0;
+        auto scan = [&](uint32_t obj, uint32_t bytes) {
+            for (uint32_t o = 0; o + 4 <= bytes && ptrN < want; o += 4)
+            {
+                const uint32_t v = _byteswap_ulong(*reinterpret_cast<const uint32_t*>(base + obj + o));
+                if (v < 0x40000000 || v >= 0x80000000 || (v & 3))
+                    continue;
+                if (v >= phys && v < phys + 32768)
+                    continue; // (inside the physics object itself: recorded whole)
+                if (car && v >= car && v < car + 16384)
+                    continue;
+                bool seen = false;
+                for (int k = 0; k < ptrN && !seen; k++)
+                    seen = ptrs[k] == v;
+                if (!seen)
+                    ptrs[ptrN++] = v;
+            }
+        };
+        if (want > 0)
+        {
+            scan(phys, 32768);
+            if (car)
+                scan(car, 16384);
+            Log("live: physics record: %d pointer targets of %d", ptrN, want);
+        }
+    }
+    if (ptrN > 0)
+    {
+        fwrite(base + phys + 8192, 24576, 1, f);
+        fwrite(&ptrN, 4, 1, f);
+        fwrite(ptrs, 4, ptrN, f);
+        for (int k = 0; k < ptrN; k++)
+            fwrite(base + ptrs[k], 2048, 1, f);
+    }
     if (--left <= 0)
     {
         fclose(f);
