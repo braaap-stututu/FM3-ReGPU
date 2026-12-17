@@ -2,6 +2,16 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-17: release 0.46.5-beta (user: "Push and release")
+- 0.46.4 + the Wheel tab fixes (probe not the game, wheel released and autocenter back, 0% warning; below). Also carries
+  the Godot session's commits since 0.46.4 (live stream car orientation / dropped cars, `FM3_NAN_REC`,
+  `FM3_REGION_PROBE` hook on `sub_8284D710`): all off unless their switches are set; ReGPU patches unchanged.
+- Smoke boot 38 s minimized fine (game folder = hl360's `game\disc1`; the root `game\` holds only default.xex, so a
+  boot from it dies at 0.38 s with "indirect call to 00000000": not a regression). The package names need the tag on
+  HEAD and VERSION committed (else `-<hash>[-dirty]`). Zip checked (exe = build\release, launcher dll has the fix,
+  no game files). Pre-release https://github.com/braaap-stututu/FM3-ReGPU/releases/tag/v0.46.5-beta; GitHub's
+  SHA-256 of all three files matches; notes `out/installer/dist/release-notes-0.46.5-beta.md`.
+
 ### ▶ 2026-12-16: G29 player on 0.46.4: "nothing works", "says the game is running", "G HUB's force stops when the launcher opens"
 - Their ffb-trace.csv (50 s) and log: strength **0%** in every row and rumble off, so every force went out as 0 (constant
   force on X: ok, conditions not played); axis Y rejected, X took the effects. The 0% is their setting (nothing in the
