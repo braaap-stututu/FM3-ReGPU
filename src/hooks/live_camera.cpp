@@ -1986,6 +1986,65 @@ bool LiveRealTrackLoaded()
 // FM3_PHYS_REC=<file> (2026-12-16, research: where the logic step keeps the car's pose): from FM3_PHYS_REC_SKIP logic steps
 // on (default 3600, ~10 s), FM3_PHYS_REC_N steps (default 1800) of the player's car, each: f64 time, u32 the physics object,
 // u32 its known car, the car body's 64 bytes, the physics object's 8192 bytes and the car object's 16384 as guest memory (big-endian). With FM3_LIVE_TICK=1.
+// FM3_NAN_REC=<file> (2026-12-17, research: imported tracks with generated AI lines lose AI cars, their physics turning
+// NaN): the last 360 steps of every known car's physics object (8 KB each) kept in a ring; when a car's position first
+// stops being finite, that car's ring (oldest first: per step f64 time, u32 physics object, then its 8192 bytes as guest
+// memory) is written to the file, once per car (16 at most), and logged.
+static void RecordNan(uint8_t* base, double time)
+{
+    static int state = 0;
+    static FILE* f = nullptr;
+    static std::vector<uint8_t> ring[16];
+    static int head[16] = {}, filled[16] = {};
+    static uint32_t ringPhys[16] = {};
+    static bool done[16] = {};
+    constexpr int kSteps = 360, kRec = 8 + 4 + 8192;
+    if (state == 0)
+    {
+        char v[260] = {};
+        state = GetEnvironmentVariableA("FM3_NAN_REC", v, sizeof(v)) && v[0] ? 2 : 1;
+        if (state == 2)
+        {
+            f = fopen(v, "wb");
+            state = f ? 2 : 1;
+            Log("live: NaN record to %s: %s", v, f ? "open" : "FAILED");
+        }
+    }
+    if (state != 2)
+        return;
+    for (int k = 0; k < 16; k++)
+    {
+        const uint32_t phys = g_knownPhys[k];
+        if (!g_known[k] || phys < 0x40000000 || phys >= 0x80000000 || done[k])
+            continue;
+        if (ringPhys[k] != phys)
+        {
+            ring[k].assign(size_t(kSteps) * kRec, 0);
+            head[k] = filled[k] = 0;
+            ringPhys[k] = phys;
+        }
+        const float px = LoadF(base, phys + 2544), py = LoadF(base, phys + 2548), pz = LoadF(base, phys + 2552);
+        uint8_t* r = ring[k].data() + size_t(head[k]) * kRec;
+        memcpy(r, &time, 8);
+        memcpy(r + 8, &phys, 4);
+        memcpy(r + 12, base + phys, 8192);
+        head[k] = (head[k] + 1) % kSteps;
+        filled[k] = std::min(filled[k] + 1, kSteps);
+        if (!std::isfinite(px) || !std::isfinite(py) || !std::isfinite(pz))
+        {
+            done[k] = true;
+            const uint32_t n = uint32_t(filled[k]);
+            fwrite("FM3N", 4, 1, f);
+            fwrite(&g_known[k], 4, 1, f);
+            fwrite(&n, 4, 1, f);
+            for (int i = 0; i < filled[k]; i++)
+                fwrite(ring[k].data() + size_t((head[k] + kSteps - filled[k] + i) % kSteps) * kRec, kRec, 1, f);
+            fflush(f);
+            Log("live: NaN record: car %08X (physics %08X), its last %u steps written", g_known[k], phys, n);
+        }
+    }
+}
+
 static void RecordPhysics(uint8_t* base, double time, const float* view)
 {
     static FILE* f = nullptr;
@@ -2181,6 +2240,7 @@ void LiveCameraHandOff(uint8_t* base, uint32_t view)
                    int(sizeof(target.addr)));
             SendKnownCars(base, s, target, v.time, 0, true);
             RecordPhysics(base, p.time, p.view);
+            RecordNan(base, p.time);
             // (every 2 s: how many logic steps, and on how many of them the camera and the first known car moved)
             static uint32_t ticks = 0, camMoves = 0, carMoves[16] = {};
             static float lastView[16] = {}, lastCar[16][3] = {};
