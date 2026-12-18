@@ -21,6 +21,12 @@
   `GameDirDefault`/`RunDir` inside it; updater off when RECOMPLAUNCHER=1 (Updates tab: "RecompLauncher keeps this game
   up to date"); `src/user_dir.cpp` takes RECOMPLAUNCHER_DATA too. The portable zip is now
   `FM3-ReGPU-<v>-Windows-x64-portable.zip` (RecompLauncher picks downloads by "Windows-x64").
+- Tested here with RecompLauncher's variables (not in RecompLauncher itself): no disc -> `wrong-input game`, Disc 2 or the
+  non-Ultimate Disc 1 as Disc 1 -> `wrong-input game <reason>`, missing file -> exit 1; the real Disc 1 + Disc 2 -> unpacked
+  (8 packages), "Ready to play"; again without discs -> "Already built" (0.08 s); a deleted file -> partial unpack with
+  progress lines (first run printed "0,008": Dutch decimal comma, fixed with InvariantCulture); `--play --wait` booted
+  the game from `<data>\game` with saves in `<data>\profiles`, 40 s minimized, closed -> exit 0. Packages built: the zip
+  has recomplauncher.json beside fm3.exe. Not tried: RecompLauncher itself, Proton on Linux, a Disc 1 folder pick.
 - README: "Get it on RecompLauncher" badge (links to recomplauncher.com until listed) and a Run paragraph.
 - Left for later (their "Recomp Standards"): caches under `{data}/cache` (ours: shadercache/, shaders/, pipelines.bin
   in the user folder root: backups would copy them; not listed in `saves`, so not now), CHD not needed for 360,
