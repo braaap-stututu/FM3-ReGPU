@@ -85,6 +85,10 @@ The first start compiles shaders for the graphics card, which takes a while.
 Saves and settings go to Documents\fm3. The game's log is out\run\fm3.log in the install folder.
 "@ | Set-Content -Encoding utf8 "$stage\before-install.txt"
 
+# RecompLauncher (recomplauncher.com) reads recomplauncher.json at the top of the release zip, beside fm3.exe: one-click
+# setup from the player's discs (launcher\FM3Launcher\Recomp.cs).
+Copy-Item recomplauncher.json $stage
+
 # The install's file list (launcher\FM3Launcher\Updater.cs Manifest): installed with the setup exe and in every patch, so an
 # update removes files the previous release had and this one doesn't.
 $manifest = Join-Path $stage "install-manifest.txt"
@@ -111,7 +115,8 @@ try {
 # The portable build (session 46): the same files in one folder, plus portable.txt, which keeps saves, settings and the
 # shader cache in user\ beside fm3.exe instead of Documents\fm3 (src/user_dir.cpp, the launcher's Paths). Unzip and run
 # launcher\FM3Launcher.exe. Not listed in install-manifest.txt, so a later update never removes portable.txt.
-$portable = Join-Path $out "FM3-ReGPU-$Version-portable.zip"
+# (Windows-x64 in the name: RecompLauncher picks the download for the player's system by those words.)
+$portable = Join-Path $out "FM3-ReGPU-$Version-Windows-x64-portable.zip"
 if (Test-Path $portable) { Remove-Item $portable }
 $top = "FM3-ReGPU-$Version"
 $zip = [System.IO.Compression.ZipFile]::Open($portable, "Create")

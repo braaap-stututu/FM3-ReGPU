@@ -1,0 +1,116 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "braaap-stututu/FM3-ReGPU",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Forza Motorsport 3 Ultimate Collection (USA), Disc 1 (Play Disc): its disc image (.iso), or a folder with its files.",
+      "help": "It is checked, then unpacked into the game's folder (about 6.8 GB).",
+      "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
+      "check": { "ids": ["4D53084D"] }
+    },
+    {
+      "id": "dlc1",
+      "label": "Disc 2 (Content Install Disc): its disc image (.iso) or its folder. Optional: more cars and tracks.",
+      "help": "Its content packages are installed beside your saves (about 3.4 GB).",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }]
+    }
+  ],
+  "prepare": {
+    "program": ["launcher/FM3Launcher.exe"],
+    "args": ["--prepare", "--disc1={input:game}", "--disc2={input:dlc1}"],
+    "label": "Unpacking your discs",
+    "done": ["{data}/game/.fm3-ready"],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": ["launcher/FM3Launcher.exe"],
+    "args": ["--play", "--wait"]
+  },
+  "saves": ["{data}/profiles", "{data}/settings.ini"],
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/settings.ini" }],
+      "always": { "update_check": "0" },
+      "new": { "timer": "0", "debug_server": "0", "fullscreen": "1", "resolution": "1920x1080", "max_fps": "60", "msaa": "2" }
+    }
+  ],
+  "settings": [
+    {
+      "id": "window", "label": "Window",
+      "help": "Fullscreen fills your screen. Windowed uses the resolution below as the window's size.",
+      "choices": [
+        { "label": "Fullscreen", "set": { "fullscreen": "1" } },
+        { "label": "Windowed", "set": { "fullscreen": "0" } }
+      ],
+      "defaults": { "fullscreen": "1" }
+    },
+    {
+      "id": "resolution", "label": "Resolution",
+      "help": "What the game draws at. The console's own is 1280 x 720.",
+      "choices": [
+        { "label": "1280 x 720", "set": { "resolution": "1280x720" } },
+        { "label": "1920 x 1080", "set": { "resolution": "1920x1080" } },
+        { "label": "2560 x 1440", "set": { "resolution": "2560x1440" } },
+        { "label": "3840 x 2160", "set": { "resolution": "3840x2160" } }
+      ],
+      "defaults": { "resolution": "1920x1080" }
+    },
+    {
+      "id": "msaa", "label": "Anti-aliasing (MSAA)",
+      "help": "Smooths jagged edges. 2x is the console's own; 4x costs more on the graphics card.",
+      "choices": [
+        { "label": "Off", "set": { "msaa": "1" } },
+        { "label": "2x", "set": { "msaa": "2" } },
+        { "label": "4x", "set": { "msaa": "4" } }
+      ],
+      "defaults": { "msaa": "2" }
+    },
+    {
+      "id": "max_fps", "label": "Frame rate limit",
+      "help": "The console runs races at 60. Higher limits need a fast PC; menus stay at 120 or less.",
+      "choices": [
+        { "label": "60", "set": { "max_fps": "60" } },
+        { "label": "120", "set": { "max_fps": "120" } },
+        { "label": "144", "set": { "max_fps": "144" } },
+        { "label": "240", "set": { "max_fps": "240" } },
+        { "label": "360", "set": { "max_fps": "360" } }
+      ],
+      "defaults": { "max_fps": "60" }
+    },
+    {
+      "id": "vsync", "label": "V-sync",
+      "help": "Waits for the screen's refresh: no tearing. Off shows each frame at once.",
+      "choices": [
+        { "label": "On", "set": { "vsync": "1" } },
+        { "label": "Off", "set": { "vsync": "0" } }
+      ],
+      "defaults": { "vsync": "1" }
+    },
+    {
+      "id": "skip_intro", "label": "Intro movie",
+      "help": "Skip goes straight to the title screen.",
+      "choices": [
+        { "label": "Play", "set": { "skip_intro": "0" } },
+        { "label": "Skip", "set": { "skip_intro": "1" } }
+      ],
+      "defaults": { "skip_intro": "0" }
+    }
+  ],
+  "folders": {
+    "saves": [{ "path": "{data}/profiles" }],
+    "logs": [{ "path": "{data}/run" }],
+    "mods": [{ "path": "{data}/mods" }],
+    "game": [{ "path": "{data}/game" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Saves", "help": "Your profiles: career, cars, liveries.", "open": "saves" },
+    { "id": "logs", "label": "Logs", "help": "fm3.log, the game's log: send it with a report.", "open": "logs" },
+    { "id": "mods", "label": "Open Mods Folder", "help": "Loose-file mods: mods\\<name>\\game\\<path of the file they replace>.", "open": "mods" }
+  ]
+}
