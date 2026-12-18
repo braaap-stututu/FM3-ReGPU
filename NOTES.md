@@ -2,6 +2,16 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-18: release 0.46.6-beta (user: "Push and release")
+- 0.46.5 + RecompLauncher support (below); also the Godot session's two commits since: `FM3_ANARK_LOG` menu probe (off
+  without it) and zip overlays from installed DLC packages (`<user>\dlc\<pkg>\overlay\game\...`: only the Godot
+  session's imported-track packages 4D53084DFFFF00xx have one; the official packs don't).
+- Smoke boot 38 s minimized fine; zip checked (recomplauncher.json + fm3.exe at the top, exe = build\release, launcher
+  0.46.6 with Recomp.cs, no game files). fm3.exe doesn't embed VERSION (only the launcher does), so a version bump
+  alone rebuilds nothing. Pre-release https://github.com/braaap-stututu/FM3-ReGPU/releases/tag/v0.46.6-beta (portable
+  now `FM3-ReGPU-<v>-Windows-x64-portable.zip`; our updater still takes `-patch.zip`); GitHub's SHA-256 of all three
+  files matches. Not yet submitted to recomplauncher.com (the user's step).
+
 ### ▶ 2026-12-18: RecompLauncher support (user: "Add it i guess")
 - RecompLauncher (recomplauncher.com, github elripalda/RecompLauncher, GPL launcher; we only ship a JSON file for it):
   installs/updates recomps from GitHub releases, asks for the player's copy, runs a windowless setup step, starts the
