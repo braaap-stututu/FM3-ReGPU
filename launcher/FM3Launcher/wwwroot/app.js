@@ -993,7 +993,8 @@ function renderUpdate() {
   $("v-latest").textContent = (u && u.latest) || "-"
   $("update-badge").hidden = !(u && u.available)
   const us = $("update-state")
-  if (!u || !u.latest) { us.textContent = ""; us.className = "update-state" }
+  if (u && u.managed) { us.textContent = "RecompLauncher keeps this game up to date."; us.className = "update-state ok" }
+  else if (!u || !u.latest) { us.textContent = ""; us.className = "update-state" }
   else if (u.available) { us.textContent = `Version ${u.latest} is available.` + (u.hasPatch ? "" : " Get it from the release page."); us.className = "update-state new" }
   else { us.textContent = "You're on the latest version."; us.className = "update-state ok" }
   $("update-apply").disabled = !(u && u.available && u.hasPatch) || !!(state && state.checks.running)

@@ -20,7 +20,8 @@ public static class Paths
     /// both). The launcher greys out the options the running renderer doesn't have (wwwroot/app.js applyBuild).</summary>
     public static bool RunsLegacy => Env("FM3_EXE") is null && GameSettings.Load().LegacyDx12 && LegacyExe is not null;
     public static string? LegacyExe => new[] { Path.Combine(Root, "legacy-dx12", "fm3.exe"), Path.Combine(Root, "build", "legacy", "fm3.exe") }.FirstOrDefault(File.Exists);
-    public static string GameDirDefault => Path.Combine(Root, "game");
+    // Under RecompLauncher (Recomp.cs) Disc 1 is unpacked into its data folder, beside the saves.
+    public static string GameDirDefault => Recomp.Data is not null ? Path.Combine(User, "game") : Path.Combine(Root, "game");
     /// <summary>The disc's files (Disc 1, the play disc): FM3_GAME_DIR, else the Game folder chosen in the launcher,
     /// else game next to the exe.</summary>
     public static string GameDir => Env("FM3_GAME_DIR") ?? (GameSettings.Load().GameFolder is { Length: > 0 } g ? g : GameDirDefault);
@@ -29,7 +30,7 @@ public static class Paths
     public static readonly string User = FindUser();
     public static string SettingsFile => Path.Combine(User, "settings.ini");
     /// <summary>Where fm3.exe runs, so its fm3.log (src/log.cpp) and the debug server's out\ folders land there.</summary>
-    public static string RunDir => Path.Combine(Root, "out", "run");
+    public static string RunDir => Recomp.Data is not null ? Path.Combine(User, "run") : Path.Combine(Root, "out", "run");
     public static string Log => Path.Combine(Env("REGPU_LOG_DIR") ?? RunDir, "fm3.log");
 
     static string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
@@ -39,6 +40,8 @@ public static class Paths
     static string FindUser()
     {
         if (Env("FM3_USER_DIR") is { } custom) return Path.GetFullPath(custom);
+        // RecompLauncher's data folder wins over portable mode (its rule: everything the game makes goes there).
+        if (Recomp.Data is { } data) return data;
         // Portable mode: a portable.txt beside fm3.exe keeps saves, settings and caches in user\ there (src/user_dir.cpp).
         if (File.Exists(Path.Combine(Root, "portable.txt"))) return Path.Combine(Root, "user");
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "fm3");

@@ -301,10 +301,13 @@ public sealed class Bridge
                 return Wheel.EffectTest(a?["axis"]?.GetValue<int>() ?? -1, Str(a, "effect"));
             // Updates from GitHub releases (Updater.cs), as in FM2's and PGR4's launchers.
             case "update.check":
+                // Under RecompLauncher it installs every release itself: our updater stays off (its rule).
+                if (Recomp.Active) return new { managed = true, installed = Updater.InstalledVersion() };
                 _latest = await Updater.LatestAsync();
                 return UpdateInfo();
             case "update.apply":
                 {
+                    if (Recomp.Active) throw new InvalidOperationException("RecompLauncher keeps this game up to date: update it there.");
                     _latest ??= await Updater.LatestAsync();
                     var applied = await Updater.DownloadAndApplyAsync(_latest, (p, text) => Post(new { @event = "update", data = new { p, text } }));
                     return new { applied.Files, applied.LauncherChanged, update = UpdateInfo() };

@@ -29,10 +29,20 @@ internal static class Program
         {
             try
             {
+                // --wait (RecompLauncher's start, Recomp.cs): wait for the game and pass on its exit code.
+                if (args.Contains("--wait")) return Recomp.PlayAndWait();
                 Game.Launch()?.Dispose();
                 return 0;
             }
             catch (Exception ex) { Platform.Error(Title, ex.Message); return 1; }
+        }
+        // --prepare [--disc1=<iso|folder>] [--disc2=<iso|folder|package>]: RecompLauncher's setup step (Recomp.cs), no
+        // window, "progress <0..1> <text>" lines on stdout.
+        if (args.Contains("--prepare"))
+        {
+            if (OperatingSystem.IsWindows() && GetStdHandle(-11) == IntPtr.Zero) AttachConsole(-1);
+            Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            return Recomp.Prepare(args);
         }
         // --install-disc2 <Disc 2 .iso | folder | package>: installs Disc 2's content packages without the window
         // (install-disc2.cmd). Progress goes to the console that started it.

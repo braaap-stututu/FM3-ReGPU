@@ -17,6 +17,10 @@ const std::filesystem::path& DocumentsUserDir()
         std::error_code ec;
         if (wchar_t custom[MAX_PATH]; GetEnvironmentVariableW(L"FM3_USER_DIR", custom, MAX_PATH) - 1u < MAX_PATH - 1u)
             return std::filesystem::absolute(std::filesystem::path(custom), ec);
+        // RecompLauncher (recomplauncher.json, launcher/FM3Launcher/Recomp.cs): its data folder for this game holds
+        // everything the game makes, ahead of portable mode (its rule). Our launcher passes it as FM3_USER_DIR too.
+        if (wchar_t data[MAX_PATH]; GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", data, MAX_PATH) - 1u < MAX_PATH - 1u)
+            return std::filesystem::absolute(std::filesystem::path(data), ec);
         // Portable mode (session 46, the portable release): a portable.txt beside fm3.exe keeps everything in a user
         // folder there, so the whole game travels as one folder (USB stick, Steam Deck) and nothing goes to Documents.
         if (wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH) - 1u < MAX_PATH - 1u)
