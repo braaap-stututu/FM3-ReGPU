@@ -1,5 +1,7 @@
 # FM3 ReGPU recomp
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 Static recompilation of **Forza Motorsport 3 Ultimate Collection (USA)** (Xbox 360, title `4D53084D`,
 `default.xex` v0.0.0.8, SHA-256 `aa15372c13bc4c899b5ef90a1cfb5634d389b0a3620cc9715f6023d61a9b8742`)
 for Windows x64, on [ReXenon](https://github.com/zer0ducksgiven/ReXenon) (a fork of hedge-dev's
@@ -86,6 +88,13 @@ tools\vcenv.cmd ninja -C build/rel fm3
 The first full build compiles the recompiled code (several minutes); later builds take about two.
 
 ## Run
+**From RecompLauncher:** the releases carry a `recomplauncher.json`, so [RecompLauncher](https://recomplauncher.com)
+installs and updates the game, asks for your Disc 1 image (and, optionally, Disc 2), unpacks them, and starts it.
+Everything the game makes (settings, saves, caches, the unpacked disc, logs in `run\`) goes in its `recompdata`
+folder inside the install; our launcher's updater is off there. Its setup step is `launcher\FM3Launcher.exe --prepare
+--disc1=<iso or folder> [--disc2=<iso, folder or package>]`, and Play runs `launcher\FM3Launcher.exe --play --wait`
+(launcher/FM3Launcher/Recomp.cs). To open our own launcher instead, turn Easy Setup off for the game there.
+
 ```powershell
 build\rel\fm3.exe <folder with the Disc 1 files>
 ```

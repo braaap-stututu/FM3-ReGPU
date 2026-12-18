@@ -2,6 +2,30 @@
 
 ## ▶ Current status / next step  (updated 2026-11-20, end of session 47)
 
+### ▶ 2026-12-18: RecompLauncher support (user: "Add it i guess")
+- RecompLauncher (recomplauncher.com, github elripalda/RecompLauncher, GPL launcher; we only ship a JSON file for it):
+  installs/updates recomps from GitHub releases, asks for the player's copy, runs a windowless setup step, starts the
+  game. Its rules: docs/ADD-SUPPORT.md + DEVELOPERS.md there (read 2026-12-18). FM3-ReGPU wasn't in its catalog
+  (PGR3-ReGPU, FM2-ReGPU, PGR4-ReGPU, hl360-forza3 are); listing = the user submits it on recomplauncher.com.
+- `recomplauncher.json` (repo root; `installer/build-installer.ps1` copies it to the top of all three packages):
+  input `game` = Disc 1 .iso or folder, checked by title ID 4D53084D; optional `dlc1` = Disc 2. Setup step
+  `launcher\FM3Launcher.exe --prepare --disc1={input:game} --disc2={input:dlc1}` with `keeps_copy` (an update runs it
+  again without the disc: "progress 1 Already built"), `done` = `{data}/game/.fm3-ready`. Play =
+  `launcher\FM3Launcher.exe --play --wait` (our Game.Launch with settings.ini, waits for fm3.exe and passes its exit
+  code). settings.ini as an INI config (window, resolution, MSAA, frame cap, v-sync, intro; new files: timer and debug
+  server off, 1080p fullscreen 2x MSAA 60 fps); saves = `{data}/profiles` + settings.ini; folders logs (`{data}/run`),
+  mods, game. Validated against their schema (draft-07; a small validator of our own, their 3 examples pass too).
+- Code (all only with RecompLauncher's variables): launcher `Recomp.cs` (prepare: Disc1.Install / folder copy into
+  `<data>\game`, Disc2.Install, `progress <0..1> <text>`, `wrong-input game|dlc1 <reason>` on a wrong pick, stamp file
+  written last); `Paths.User` = RECOMPLAUNCHER_DATA (ahead of portable.txt; FM3_USER_DIR still first),
+  `GameDirDefault`/`RunDir` inside it; updater off when RECOMPLAUNCHER=1 (Updates tab: "RecompLauncher keeps this game
+  up to date"); `src/user_dir.cpp` takes RECOMPLAUNCHER_DATA too. The portable zip is now
+  `FM3-ReGPU-<v>-Windows-x64-portable.zip` (RecompLauncher picks downloads by "Windows-x64").
+- README: "Get it on RecompLauncher" badge (links to recomplauncher.com until listed) and a Run paragraph.
+- Left for later (their "Recomp Standards"): caches under `{data}/cache` (ours: shadercache/, shaders/, pipelines.bin
+  in the user folder root: backups would copy them; not listed in `saves`, so not now), CHD not needed for 360,
+  Recomp Achievements (their library; FM3's own achievements), no `dumps` (Redump sizes/CRCs not verified here).
+
 ### ▶ 2026-12-17: release 0.46.5-beta (user: "Push and release")
 - 0.46.4 + the Wheel tab fixes (probe not the game, wheel released and autocenter back, 0% warning; below). Also carries
   the Godot session's commits since 0.46.4 (live stream car orientation / dropped cars, `FM3_NAN_REC`,
