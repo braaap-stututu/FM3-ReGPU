@@ -37,6 +37,7 @@ uint32_t FrontEndLimit()
 }
 
 uint32_t StageBRaceCap(); // src/hooks/stage_b.cpp: the race's cap with stage B on (0 = off)
+void CpIdleForCap(uint32_t cap, bool vsync); // src/gpu_host.cpp: the command processor's idle wait for the cap
 bool StageBEnabled(); // stage_b.cpp: the switch is on (any scenario)
 void StageBScenario(uint32_t index);
 
@@ -65,6 +66,7 @@ void ApplyCapFor(uint32_t index)
     g_applied = cap;
     regpu::SetFrameLimit(cap, GetSettings().vsync);
     Log("front end: frame limit %u fps (%s; cap %u)", cap, why, userCap);
+    CpIdleForCap(cap, GetSettings().vsync);
 }
 }
 

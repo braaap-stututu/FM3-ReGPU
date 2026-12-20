@@ -250,6 +250,24 @@ void ApplyPerfPreset(regpu::Config& c)
 }
 } // namespace
 
+bool StageBEnabled(); // src/hooks/stage_b.cpp
+
+// The command processor's idle wait for the frame cap in force (frontend_rate.cpp, at every change of ReGPU's cap): sleeps at
+// caps of 144 and below or with vsync, spins above (where the CPU limits); left alone when REGPU_CP_IDLE_SLEEP_US or
+// FM3_CP_SPIN came from the user. ReGPU reads REGPU_CP_IDLE_SLEEP_US twice a second.
+static bool g_cpSleepUser = false;
+void CpIdleForCap(uint32_t cap, bool vsync)
+{
+    if (g_cpSleepUser)
+        return;
+    const bool sleep = vsync || (cap > 0 && cap <= 144);
+    const char* was = getenv("REGPU_CP_IDLE_SLEEP_US");
+    if ((was && atoi(was) > 0) == sleep)
+        return;
+    _putenv_s("REGPU_CP_IDLE_SLEEP_US", sleep ? "200" : "0");
+    Log("gpu: command processor %s (frame cap %u%s)", sleep ? "sleeps while idle" : "spins while idle", cap, vsync ? ", vsync" : "");
+}
+
 void GpuStart()
 {
     regpu::Config& config = regpu::GetConfig();
@@ -440,8 +458,12 @@ void GpuStart()
     // of a core, process 2.1 -> ~1.5 cores, 60 fps held. Uncapped it costs a little where the CPU limits (720p 1x
     // ~-1%, a few dips), so only at caps of 144 and below or with vsync. FM3_CP_SPIN=1: off (spin as before).
     {
+        // (2026-12-20, "can you look at reducing CPU load?": with stage B (Godot draws the race, FM3_LIVE) the game is held at
+        // 60 by frontend_rate.cpp after this point, so it spun a whole core all race (hidden race, per thread: "guest 9 gpu
+        // command processor" 98 %). Stage B on at start counts as a cap here; CpIdleForCap follows every later cap.)
         const Settings& s = GetSettings();
-        if (!getenv("FM3_CP_SPIN") && (s.vsync || (s.maxFps > 0 && s.maxFps <= 144)))
+        g_cpSleepUser = getenv("REGPU_CP_IDLE_SLEEP_US") != nullptr || getenv("FM3_CP_SPIN") != nullptr;
+        if (!getenv("FM3_CP_SPIN") && (s.vsync || (s.maxFps > 0 && s.maxFps <= 144) || StageBEnabled()))
         {
             DefaultEnv("REGPU_CP_SPIN_MS", "1");
             DefaultEnv("REGPU_CP_IDLE_SLEEP_US", "200");
