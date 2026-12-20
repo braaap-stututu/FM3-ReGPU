@@ -784,6 +784,9 @@ struct PhysTrack
     double rotTime = 0.0;
     float c[3] = {}; // (the learnt offset, drawn body minus physics position in the car's frame: PhysOnly)
     bool cOk = false;
+    int still = 0; // (steps the car has stood)
+    bool cStill = false; // (c learnt standing: kept)
+    bool compared = false;
 };
 static PhysTrack g_physTrack[16];
 
@@ -847,25 +850,61 @@ static bool PhysPose(uint8_t* base, int k, double time, CarPacket& p)
     if (fresh && tr.n >= 4)
     {
         memcpy(tr.lastRow, b + 12, sizeof(tr.lastRow));
-        // the offset learnt from the usual case, 2 steps back (the median keeps the other cases out)
+        // the offset from the usual case, 2 steps back (the median keeps the other cases out, mostly: until it is learnt standing)
         float o[3];
         local(tr.pos[(tr.head + 22) % 24], o);
         memcpy(tr.off[tr.offN % 32], o, sizeof(o));
         tr.offN++;
     }
-    if (tr.offN < 8)
+    // (2026-12-20) The offset learnt while the car stands (the grid: how many steps the drawn body runs behind does not matter
+    // then), and kept. From the moving car alone the median over 32 flipped by a half or a whole step whenever the drawn body's
+    // lag changed for a while: the car sent jumped by up to 129 mm (48 m/s) and back, 106 times in 45 s.
+    {
+        const float* was = tr.pos[(tr.head + 23) % 24];
+        bool stands = tr.n >= 24;
+        for (int i = 0; i < 3; i++)
+            stands = stands && std::fabs(pp[i] - was[i]) < 1e-4f && std::fabs(pp[i] - tr.pos[(tr.head + 1) % 24][i]) < 5e-4f;
+        for (int r = 0; r < 3 && stands; r++)
+            for (int i = 0; i < 3; i++)
+                stands = stands && std::fabs((r == 2 ? -1.0f : 1.0f) * LoadF(base, phys + 5728 + r * 16 + i * 4) - b[r * 4 + i]) < 1e-3f;
+        tr.still = stands ? tr.still + 1 : 0;
+        float o[3];
+        local(pp, o);
+        if (tr.still >= 36 && o[0] * o[0] + o[1] * o[1] + o[2] * o[2] < 4.0f)
+        {
+            for (int i = 0; i < 3; i++)
+                tr.c[i] = tr.cStill ? tr.c[i] + 0.05f * (o[i] - tr.c[i]) : o[i];
+            if (!tr.cStill)
+                Log("live: car %08X offset learnt standing (%.4f %.4f %.4f)", car, o[0], o[1], o[2]);
+            tr.cStill = tr.cOk = true;
+        }
+    }
+    if (tr.offN < 8 && !tr.cStill)
         return false;
     const int m = std::min(tr.offN, 32);
-    float c[3];
-    for (int r = 0; r < 3; r++)
+    float c[3] = { tr.c[0], tr.c[1], tr.c[2] };
+    if (!tr.cStill || (!tr.compared && tr.offN >= 400))
     {
-        float v[32];
-        for (int i = 0; i < m; i++)
-            v[i] = tr.off[i][r];
-        c[r] = Median(v, m);
+        float md[3];
+        for (int r = 0; r < 3; r++)
+        {
+            float v[32];
+            for (int i = 0; i < m; i++)
+                v[i] = tr.off[i][r];
+            md[r] = Median(v, m);
+        }
+        if (!tr.cStill)
+        {
+            memcpy(c, md, sizeof(c));
+            memcpy(tr.c, c, sizeof(c));
+            tr.cOk = true;
+        }
+        else
+        {
+            tr.compared = true;
+            Log("live: car %08X offset kept (%.4f %.4f %.4f), the moving median now (%.4f %.4f %.4f)", car, c[0], c[1], c[2], md[0], md[1], md[2]);
+        }
     }
-    memcpy(tr.c, c, sizeof(c));
-    tr.cOk = true;
     if (fresh)
     {
         // the step the drawn rows belong to: the one whose position, offset, lands on the drawn position
@@ -1047,7 +1086,7 @@ void SendKnownCars(uint8_t* base, SOCKET s, const Target& target, double time, u
 struct BrakePacket
 {
     char magic[4]; // "FM3B"
-    uint32_t version; // 3 (2026-11-27: + steering, + the wheels' surface)
+    uint32_t version; // 4 (2026-11-27: + steering, + the wheels' surface; 2026-12-20: + the player's car)
     uint32_t count;
     struct
     {
@@ -1059,9 +1098,10 @@ struct BrakePacket
         uint8_t surface[4]; // per wheel, the block's byte +621: 0 on asphalt, 0x2D on CrownJewel's gravel (a surface id)
     } cars[16];
     double time;
+    uint32_t player; // the car whose physics object is the player's (0: not matched): the nearest to the camera can be a rival
 };
 #pragma pack(pop)
-static_assert(sizeof(BrakePacket) == 596, "live brake packet layout");
+static_assert(sizeof(BrakePacket) == 600, "live brake packet layout");
 static void MapPhysics(uint8_t* base)
 {
     const uint32_t player = g_playerPhysics.load();
@@ -1109,7 +1149,7 @@ static void SendBrakes(uint8_t* base, SOCKET s, const Target& target, double tim
     MapPhysics(base);
     BrakePacket b = {};
     memcpy(b.magic, "FM3B", 4);
-    b.version = 3;
+    b.version = 4;
     auto f = [&](uint32_t a) {
         const uint32_t v = Load32(base, a);
         float x;
@@ -1120,6 +1160,8 @@ static void SendBrakes(uint8_t* base, SOCKET s, const Target& target, double tim
         if (g_known[k] && g_knownPhys[k] && Load32(base, g_knownPhys[k]) == Load32(base, g_playerPhysics.load()))
         {
             b.cars[b.count].car = g_known[k];
+            if (g_knownPhys[k] == g_playerPhysics.load())
+                b.player = g_known[k];
             b.cars[b.count].brake = f(g_knownPhys[k] + kCarBrake);
             b.cars[b.count].throttle = f(g_knownPhys[k] + kThrottle);
             b.cars[b.count].steer = f(g_knownPhys[k] + kSteering);
